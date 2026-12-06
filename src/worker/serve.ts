@@ -18,6 +18,13 @@ export interface Scope {
 
 export function serve(registry: Record<string, BackendFactory>, scope: Scope = self as unknown as Scope): void {
   const sessions = new Map<number, BackendSession>();
+  const inFlight = new Map<number, number>(); // calls running per session
+  const closeWhenIdle = new Set<number>();
+  const drop = (sid: number) => {
+    sessions.get(sid)?.close();
+    sessions.delete(sid);
+    closeWhenIdle.delete(sid);
+  };
   let next = 0;
   const reply = (r: Response) => scope.postMessage(r);
 
@@ -31,17 +38,24 @@ export function serve(registry: Record<string, BackendFactory>, scope: Scope = s
         return next;
       }
       case 'call': {
-        const s = sessions.get(req.sid);
-        if (!s) throw new Error('facewise worker: the session is closed');
         try {
-          return s.normalise(await s.call(req.bitmap, req.opts), imageSize(req.bitmap));
+          const s = sessions.get(req.sid);
+          if (!s) throw new Error('facewise worker: the session is closed');
+          inFlight.set(req.sid, (inFlight.get(req.sid) ?? 0) + 1);
+          try {
+            return s.normalise(await s.call(req.bitmap, req.opts), imageSize(req.bitmap));
+          } finally {
+            const left = (inFlight.get(req.sid) ?? 1) - 1;
+            inFlight.set(req.sid, left);
+            if (left === 0 && closeWhenIdle.has(req.sid)) drop(req.sid); // closed while this ran: now it may close
+          }
         } finally {
           req.bitmap.close();
         }
       }
       case 'close':
-        sessions.get(req.sid)?.close();
-        sessions.delete(req.sid);
+        if (inFlight.get(req.sid)) closeWhenIdle.add(req.sid);
+        else drop(req.sid);
         return undefined;
     }
   }
@@ -49,7 +63,7 @@ export function serve(registry: Record<string, BackendFactory>, scope: Scope = s
   scope.addEventListener('message', ({ data }) => {
     handle(data).then(
       (value) => reply({ type: 'ok', rid: data.rid, value }),
-      (e) => reply({ type: 'error', rid: data.rid, message: e instanceof Error ? e.message : String(e) }),
+      (e) => reply({ type: 'error', rid: data.rid, message: e instanceof Error ? e.message : String(e), name: e instanceof Error ? e.name : undefined }),
     );
   });
 }

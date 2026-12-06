@@ -57,10 +57,11 @@ serve({ yunet });
 // page
 import { inWorker } from 'facewise/worker';
 const worker = new Worker(new URL('./face-worker.ts', import.meta.url), { type: 'module' });
-const result = await detect(image, { backend: inWorker(yunet(), { worker }) });   // tiled(inWorker(...)) cuts tiles on the page
+const backend = inWorker(yunet(), { worker });   // build it once: each new one loads a new session in the worker
+const result = await detect(image, { backend });   // tiled(inWorker(...)) cuts tiles on the page
 ```
 
-Images are copied to bitmaps and transferred; a custom asset resolver cannot cross, assets resolve against the page. The live-camera half of this seam (frames from a `MediaStreamTrackProcessor`, with a `requestVideoFrameCallback` fallback) needs a real camera to test and is not built yet.
+The registry is keyed by the backend's `info.id` (`yunet`); a backend's `options` must be the factory's complete arguments, as plain data. Tested with YuNet; MediaPipe's loader needs `importScripts`, which module workers lack. Images are copied to bitmaps and transferred; a custom asset resolver cannot cross, assets resolve against the page. The live-camera half of this seam (frames from a `MediaStreamTrackProcessor`, with a `requestVideoFrameCallback` fallback) needs a real camera to test and is not built yet.
 
 ## Roadmap
 

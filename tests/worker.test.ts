@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { detect, fixtureBackend, sameOrigin } from '../src/index';
+import { detect, fixtureBackend } from '../src/index';
 import type { DetectedFace, FaceBackend } from '../src/index';
 import type { Request, Response } from '../src/worker/protocol';
 import { inWorker, serve, type WorkerLike } from '../src/worker/index';
@@ -11,19 +11,20 @@ function pair() {
   const toWorker: ((e: { data: Request }) => void)[] = [];
   const toPage: ((e: MessageEvent<Response>) => void)[] = [];
   const posted: Request[] = [];
+  const errors: ((e: { message?: string }) => void)[] = [];
   const worker: WorkerLike = {
     postMessage: (m) => {
       posted.push(m);
       queueMicrotask(() => toWorker.forEach((l) => l({ data: m })));
     },
-    addEventListener: (_t, l) => void toPage.push(l),
-    removeEventListener: () => {},
+    addEventListener: (t: string, l: unknown) => void (t === 'message' ? toPage.push(l as (e: MessageEvent<Response>) => void) : errors.push(l as (e: { message?: string }) => void)),
   };
   const scope = {
     postMessage: (m: Response) => queueMicrotask(() => toPage.forEach((l) => l({ data: m } as MessageEvent<Response>))),
     addEventListener: (_t: 'message', l: (e: { data: Request }) => void) => void toWorker.push(l),
   };
-  return { worker, scope, posted };
+  const fail = (message: string) => errors.forEach((l) => l({ message }));
+  return { worker, scope, posted, fail };
 }
 
 /** A fake image: `createImageBitmap` gives a bitmap of the same size, with a `close` to count. */
@@ -82,4 +83,61 @@ describe('inWorker + serve', () => {
   });
 });
 
-it('sameOrigin is what the default resolver is', () => expect(typeof sameOrigin).toBe('function'));
+describe('what review found', () => {
+  const named = (id: string, faces: DetectedFace[]): FaceBackend => ({ ...fixtureBackend(faces), info: { ...fixtureBackend(faces).info, id } });
+
+  it('two backends on one worker do not take each other\'s answers', async () => {
+    const { worker, scope } = pair();
+    const other: DetectedFace = { ...FACE, score: 0.1 };
+    serve({ a: () => named('a', [FACE]), b: () => named('b', [other]) }, scope);
+    const [ra, rb] = await Promise.all([detect(image, { backend: inWorker(named('a', []), { worker }) }), detect(image, { backend: inWorker(named('b', []), { worker }) })]);
+    expect(ra.faces[0].score).toBe(0.9);
+    expect(rb.faces[0].score).toBe(0.1);
+  });
+
+  it('a worker that fails rejects what is waiting, instead of hanging', async () => {
+    const { worker, fail } = pair(); // nobody serves: the worker never answers
+    const pending = detect(image, { backend: inWorker(named('a', []), { worker }) });
+    await new Promise((r) => setTimeout(r, 5));
+    fail('script not found');
+    await expect(pending).rejects.toThrow(/worker failed \(script not found\)/);
+  });
+
+  it('a send that throws rejects, closes the bitmap and leaves nothing pending', async () => {
+    const { worker, scope } = pair();
+    serve({ a: () => named('a', [FACE]) }, scope);
+    const backend = inWorker(named('a', []), { worker });
+    await detect(image, { backend }); // loaded
+    const post = worker.postMessage;
+    worker.postMessage = () => {
+      throw new Error('DataCloneError');
+    };
+    closed.length = 0;
+    await expect(detect(image, { backend })).rejects.toThrow(/DataCloneError/);
+    expect(closed).toHaveLength(1);
+    worker.postMessage = post;
+    expect((await detect(image, { backend })).faces).toHaveLength(1);
+  });
+
+  it('closing a session during a call lets the call finish first', async () => {
+    const { worker, scope } = pair();
+    const events: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    serve({ a: () => ({ ...named('a', []), load: async () => ({ call: async () => (await gate, events.push('call done'), [FACE]), normalise: (f: unknown) => f as DetectedFace[], close: () => void events.push('closed') }) }) }, scope);
+    const backend = inWorker(named('a', []), { worker });
+    const r = detect(image, { backend });
+    await new Promise((x) => setTimeout(x, 5));
+    await (await import('../src/index')).release(backend);
+    release();
+    expect((await r).faces).toHaveLength(1);
+    await new Promise((x) => setTimeout(x, 5));
+    expect(events).toEqual(['call done', 'closed']);
+  });
+
+  it('the error keeps its class name across the worker', async () => {
+    const { worker, scope } = pair();
+    serve({ a: () => ({ ...named('a', []), load: async () => ({ call: async () => Promise.reject(Object.assign(new Error('nope'), { name: 'FaceCapabilityError' })), normalise: () => [], close() {} }) }) }, scope);
+    await expect(detect(image, { backend: inWorker(named('a', []), { worker }) })).rejects.toMatchObject({ name: 'FaceCapabilityError', message: 'nope' });
+  });
+});
