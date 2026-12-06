@@ -76,7 +76,7 @@
   },
   "peerDependencies": {
     "@mediapipe/tasks-vision": "^1.2.3",
-    "onnxruntime-web": "^1.20.0"
+    "onnxruntime-web": "^1.31.0"
   },
   "wads": {
     "ci": {

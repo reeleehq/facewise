@@ -18,13 +18,13 @@ function emptyOutputs(): Outputs {
 }
 
 /** A face on anchor (row, col) of a level: centre offset (.5, .5), size `size` px, score `score`, eyes level, left eye on the right. */
-function put(out: Outputs, stride: number, row: number, col: number, size: number, score: number): void {
+function put(out: Outputs, stride: number, row: number, col: number, size: number, score: number, height = size): void {
   const cols = INPUT_SIZE / stride;
   const i = row * cols + col;
   (out[`cls_${stride}`].data as Float32Array)[i] = score;
   (out[`obj_${stride}`].data as Float32Array)[i] = score;
   const b = out[`bbox_${stride}`].data as Float32Array;
-  b.set([0.5, 0.5, Math.log(size / stride), Math.log(size / stride)], i * 4);
+  b.set([0.5, 0.5, Math.log(size / stride), Math.log(height / stride)], i * 4);
   // keypoint offsets from the anchor, in stride units: eyes at -0.25/+0.25 (slot order: rightEye, leftEye), nose, mouth right/left
   (out[`kps_${stride}`].data as Float32Array).set([0.25, 0.4, 0.75, 0.4, 0.5, 0.6, 0.3, 0.8, 0.7, 0.8], i * 10);
 }
@@ -45,6 +45,14 @@ describe('decode', () => {
     expect(f.score).toBeCloseTo(0.81);
     expect(f.points[0]).toEqual({ x: expect.closeTo((0.25 + 20) * 16), y: expect.closeTo((0.4 + 10) * 16) });
     expect(f.points).toHaveLength(5);
+  });
+
+  it('reads width and height from their own outputs, and the mouth corners keep their order', () => {
+    const out = emptyOutputs();
+    put(out, 16, 10, 20, 64, 0.81, 96);
+    const [f] = decode(out);
+    expect([f.w, f.h]).toEqual([expect.closeTo(64), expect.closeTo(96)]);
+    expect(f.points[4].x).toBeGreaterThan(f.points[3].x); // mouthLeft is on the image right of mouthRight
   });
 
   it('keeps only scores at or above the threshold, and suppresses overlaps keeping the best', () => {

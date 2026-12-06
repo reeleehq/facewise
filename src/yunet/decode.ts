@@ -13,6 +13,8 @@ export const STRIDES = [8, 16, 32] as const;
 export const INPUT_SIZE = 640;
 export const DEFAULT_MIN_SCORE = 0.6;
 export const DEFAULT_NMS_IOU = 0.3;
+/** Candidates kept before NMS (its cost grows with their square); OpenCV keeps 5000, a few hundred faces is plenty. */
+export const MAX_CANDIDATES = 400;
 /** Keypoint slots in the model's order, as the facade names them (see `KEYPOINT_SLOTS` note). */
 export const KEYPOINT_SLOTS = ['rightEye', 'leftEye', 'noseTip', 'mouthRight', 'mouthLeft'] as const;
 
@@ -91,7 +93,7 @@ export function decode(outputs: Outputs, { minScore = DEFAULT_MIN_SCORE, nmsIou 
       found.push({ x: cx - w / 2, y: cy - h / 2, w, h, score, points });
     }
   }
-  return nms(found, nmsIou);
+  return nms(found.sort((a, b) => b.score - a.score).slice(0, MAX_CANDIDATES), nmsIou);
 }
 
 /** Detections in input pixels → canonical faces, normalised to the original image (`width` x `height`). */
@@ -101,7 +103,7 @@ export function toFaces(raw: RawFace[], { scale, padX, padY }: Letterbox, { widt
   return raw.map((f) => {
     const keypoints: Keypoints = {};
     KEYPOINT_SLOTS.forEach((name, n) => (keypoints[name] = { x: nx(f.points[n].x), y: ny(f.points[n].y) }));
-    return { box: { x: nx(f.x), y: ny(f.y), w: f.w / scale / width, h: f.h / scale / height }, score: Math.min(1, f.score), keypoints };
+    return { box: { x: nx(f.x), y: ny(f.y), w: f.w / scale / width, h: f.h / scale / height }, score: f.score, keypoints };
   });
 }
 

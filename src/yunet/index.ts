@@ -1,5 +1,5 @@
 /**
- * The YuNet backend (`facewise/yunet`): a 232 KB face detector (MIT code and weights) on
+ * The YuNet backend (`facewise/yunet`): a 232 KB face detector (plus onnxruntime's 15 MB wasm runtime, fetched once and cached) (MIT code and weights) on
  * onnxruntime-web, with our own decoding (`decode.ts`). `onnxruntime-web` is imported on
  * first use only; its wasm runtime and the model are fetched through the asset resolver
  * (the page's own origin by default: no CDN).
@@ -59,7 +59,9 @@ export function yunet(options: YunetOptions = {}): FaceBackend<YunetNative> {
       const url = assets('model', modelPath + model);
       const res = await fetch(url, { signal });
       if (!res.ok) throw new Error(`yunet: the model did not load from ${url} (${res.status} ${res.statusText})`);
-      const session = await ort.InferenceSession.create(new Uint8Array(await res.arrayBuffer()), { executionProviders: ['wasm'] });
+      const session = await ort.InferenceSession.create(new Uint8Array(await res.arrayBuffer()), { executionProviders: ['wasm'] }).catch((e) => {
+        throw new Error(`yunet: ${url} is not a model onnxruntime can read (a host that answers 200 with a page for a missing file looks like this); run \`npx facewise-assets <public dir> ${model}\`. ${e instanceof Error ? e.message : e}`);
+      });
       const canvas = _canvas(INPUT_SIZE);
       const ctx = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
       return {
@@ -68,14 +70,15 @@ export function yunet(options: YunetOptions = {}): FaceBackend<YunetNative> {
           const fit = letterbox(size.width, size.height);
           ctx.fillStyle = '#000';
           ctx.fillRect(0, 0, INPUT_SIZE, INPUT_SIZE);
-          ctx.drawImage(image as CanvasImageSource, fit.padX, fit.padY, size.width * fit.scale, size.height * fit.scale);
+          const source = typeof ImageData !== 'undefined' && image instanceof ImageData ? await createImageBitmap(image) : (image as CanvasImageSource);
+          ctx.drawImage(source, fit.padX, fit.padY, size.width * fit.scale, size.height * fit.scale);
           const input = new ort.Tensor('float32', toInput(ctx.getImageData(0, 0, INPUT_SIZE, INPUT_SIZE).data), [1, 3, INPUT_SIZE, INPUT_SIZE]);
           const out = await session.run({ [session.inputNames[0]]: input });
           const faces = decode(out as unknown as Outputs, { minScore: opts.minScore ?? minScore, nmsIou });
           return { faces: opts.maxFaces ? faces.slice(0, opts.maxFaces) : faces, fit };
         },
         normalise: ({ faces, fit }, size): DetectedFace[] => toFaces(faces, fit, size),
-        close: () => void session.release(),
+        close: () => void session.release().catch(() => {}),
       };
     },
   };
