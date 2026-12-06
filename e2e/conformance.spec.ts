@@ -1,5 +1,5 @@
 /**
- * The MediaPipe backends on real photos, in real browsers: conventions (subject's
+ * The MediaPipe and YuNet backends on real photos, in real browsers: conventions (subject's
  * left/right, roll sign, units, declared capabilities) and recall (all 29 faces of the
  * 1927 Solvay photo). Photos are public domain and read from ~/.local/share/faceover/samples
  * (override with FACEWISE_SAMPLES); the test skips without them. No request may leave
@@ -58,4 +58,35 @@ test('detector and landmarker: one face upright and rotated 15° clockwise', asy
   expect(out.nasa).toBeGreaterThanOrEqual(7); // recall; Chromium adds one score-0.4x false positive (Faceover filters at 0.45)
   expect(out.det).toEqual([]);
   expect(out.lm).toEqual([]);
+});
+
+test('yunet: Solvay 1927 recall 29/29 in one pass, conventions hold', async ({ page }) => {
+  test.skip(!have('solvay1927.jpg'), 'sample missing');
+  const report = await page.evaluate(async (data) => {
+    const w = window as any;
+    const img = await w.bitmapFromBase64(data);
+    const r = await w.facewise.checkBackend(w.yunet.yunet(), [{ name: 'solvay', image: img, minFaces: 29, upright: true }]);
+    return { ok: r.ok, failures: r.failures, n: r.results.solvay.faces.length };
+  }, b64('solvay1927.jpg'));
+  console.log('yunet solvay faces:', report.n);
+  expect(report.failures).toEqual([]);
+  expect(report.n).toBeLessThanOrEqual(31);
+});
+
+test('yunet: one face upright and rotated 15° clockwise', async ({ page }) => {
+  test.skip(!have('nasa-crew.jpg'), 'sample missing');
+  const out = await page.evaluate(async (data) => {
+    const w = window as any;
+    const img = await w.bitmapFromBase64(data);
+    const found = await w.facewise.detect(img, { backend: w.facewise.tiled(w.yunet.yunet()) });
+    const one = w.crop(img, found.faces[0].box);
+    const fixtures = [
+      { name: 'upright', image: one, minFaces: 1, upright: true, rolledDeg: 0 },
+      { name: 'rolled15', image: w.rotate(one, 15), minFaces: 1, rolledDeg: 15 },
+    ];
+    const r = await w.facewise.checkBackend(w.yunet.yunet(), fixtures);
+    return { failures: r.failures, n: found.faces.length };
+  }, b64('nasa-crew.jpg'));
+  expect(out.n).toBeGreaterThanOrEqual(7);
+  expect(out.failures).toEqual([]);
 });

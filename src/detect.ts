@@ -72,9 +72,10 @@ function _emits(info: BackendInfo, want: Want): boolean {
 
 /** Infos of the backends shipped with facewise, to name alternatives in errors. */
 async function _knownBackends(): Promise<BackendInfo[]> {
-  // seam candidate: a static ledger of backend infos once a second backend ships (reeleehq/facewise#3)
+  // seam candidate: a static ledger of backend infos once a third backend ships
   const { detectorInfo, landmarkerInfo } = await import('./mediapipe/info');
-  return [detectorInfo, landmarkerInfo];
+  const { yunetInfo } = await import('./yunet/info');
+  return [detectorInfo, landmarkerInfo, yunetInfo];
 }
 
 /** Raise unless the backend may run here, in this mode, and gives every wanted output. */
