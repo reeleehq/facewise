@@ -2,6 +2,7 @@
 import * as facewise from '../../src/index';
 import * as mediapipe from '../../src/mediapipe/index';
 import * as yunet from '../../src/yunet/index';
+import * as workerApi from '../../src/worker/index';
 
 async function bitmapFromBase64(b64: string): Promise<ImageBitmap> {
   const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
@@ -34,4 +35,6 @@ function rotate(src: HTMLCanvasElement, deg: number): HTMLCanvasElement {
   return c;
 }
 
-Object.assign(window, { facewise, mediapipe, yunet, bitmapFromBase64, crop, rotate });
+const newWorker = () => new Worker(new URL('./face-worker.ts', import.meta.url), { type: 'module' });
+
+Object.assign(window, { facewise, mediapipe, yunet, workerApi, newWorker, bitmapFromBase64, crop, rotate });

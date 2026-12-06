@@ -90,3 +90,18 @@ test('yunet: one face upright and rotated 15° clockwise', async ({ page }) => {
   expect(out.n).toBeGreaterThanOrEqual(7);
   expect(out.failures).toEqual([]);
 });
+
+test('yunet in a module worker finds what it finds in the page', async ({ page }) => {
+  test.skip(!have('solvay1927.jpg'), 'sample missing');
+  const out = await page.evaluate(async (data) => {
+    const w = window as any;
+    const img = await w.bitmapFromBase64(data);
+    const here = await w.facewise.detect(img, { backend: w.yunet.yunet() });
+    const worker = w.newWorker();
+    const there = await w.facewise.detect(img, { backend: w.workerApi.inWorker(w.yunet.yunet(), { worker }) });
+    worker.terminate();
+    return { here: here.faces.length, there: there.faces.length, same: JSON.stringify(here.faces) === JSON.stringify(there.faces), backend: there.backend?.id ?? null };
+  }, b64('solvay1927.jpg'));
+  expect(out.there).toBeGreaterThanOrEqual(25);
+  expect(out.same).toBe(true);
+});

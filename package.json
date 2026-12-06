@@ -58,6 +58,10 @@
     "./yunet": {
       "types": "./dist/yunet/index.d.ts",
       "import": "./dist/yunet/index.js"
+    },
+    "./worker": {
+      "types": "./dist/worker/index.d.ts",
+      "import": "./dist/worker/index.js"
     }
   },
   "types": "./dist/index.d.ts",
