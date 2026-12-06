@@ -33,6 +33,7 @@ npx facewise-assets public face_landmarker.task   # add the 478-point landmarker
 |---|---|---|
 | MediaPipe face detector (default, tiled) | `facewise/mediapipe` → `faceDetector()` | box, score, 6 keypoints |
 | MediaPipe face landmarker | `facewise/mediapipe` → `faceLandmarker()` | box, 8 keypoints, 478-point mesh, pose, 52 blendshapes |
+| YuNet (232 KB, MIT) on onnxruntime-web | `facewise/yunet` → `yunet()` | box, score, 5 keypoints (eyes, nose, mouth corners); `npm i onnxruntime-web`, then `npx facewise-assets public face_detection_yunet_2023mar.onnx` |
 
 ```ts
 import { detect, tiled } from 'facewise';
@@ -45,14 +46,14 @@ Each backend declares what it really gives (`backend.info`): asking for somethin
 
 ## Roadmap
 
-Video files (`track`: detect, track and cover every face in every frame, two passes with Mediabunny), a live camera, more backends (YuNet on onnxruntime-web, the browser Shape Detection API), a worker executor, embeddings, and cloud APIs reached through your own server. The design and the research behind it: `docs/research/face-facade-synthesis.md` and `docs/adr/`.
+Video files (`track`: detect, track and cover every face in every frame, two passes with Mediabunny), a live camera, more backends (the browser Shape Detection API), a worker executor, embeddings, and cloud APIs reached through your own server. The design and the research behind it: `docs/research/face-facade-synthesis.md` and `docs/adr/`.
 
 ## Develop
 
 ```bash
 npm install
 npm test              # unit tests (schema, geometry, the detect path)
-npm run test:e2e      # MediaPipe conformance in WebKit and Chromium on public-domain photos
+npm run test:e2e      # MediaPipe and YuNet conformance in WebKit and Chromium on public-domain photos
 npm run build && npm run schema
 ```
 

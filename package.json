@@ -32,6 +32,7 @@
     "@mediapipe/tasks-vision": "^1.2.3",
     "@playwright/test": "^1.65.1",
     "@types/node": "^26.6.10",
+    "onnxruntime-web": "^1.31.1",
     "tsup": "^8.5.1",
     "typescript": "^5.9.3",
     "vite": "^7.3.8",
@@ -53,7 +54,11 @@
       "types": "./dist/mediapipe/index.d.ts",
       "import": "./dist/mediapipe/index.js"
     },
-    "./schemas/faces-1.schema.json": "./schemas/faces-1.schema.json"
+    "./schemas/faces-1.schema.json": "./schemas/faces-1.schema.json",
+    "./yunet": {
+      "types": "./dist/yunet/index.d.ts",
+      "import": "./dist/yunet/index.js"
+    }
   },
   "types": "./dist/index.d.ts",
   "module": "./dist/index.js",
@@ -70,7 +75,8 @@
     "access": "public"
   },
   "peerDependencies": {
-    "@mediapipe/tasks-vision": "^1.2.3"
+    "@mediapipe/tasks-vision": "^1.2.3",
+    "onnxruntime-web": "^1.20.0"
   },
   "wads": {
     "ci": {
@@ -91,6 +97,14 @@
         "trustedPublishing": true,
         "access": "public"
       }
+    }
+  },
+  "peerDependenciesMeta": {
+    "@mediapipe/tasks-vision": {
+      "optional": true
+    },
+    "onnxruntime-web": {
+      "optional": true
     }
   }
 }
