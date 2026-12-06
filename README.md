@@ -44,9 +44,28 @@ const r = await detect(canvas, { backend: faceLandmarker(), want: ['pose', 'mesh
 
 Each backend declares what it really gives (`backend.info`): asking for something it cannot give (`want: ['mesh']` from the detector) raises an error that names a backend that can. A backend that would send the image off the device refuses to run unless you pass `allowRemote: true`. `tiled(backend)` wraps any backend to scan large images in tiles; `checkBackend(backend, fixtures)` tests a backend's conventions on your own images.
 
+## Off the main thread
+
+`facewise/worker` runs any backend in a module worker, so detection never blocks the page. The worker rebuilds the backend from its `{id, options}`, so it registers what it may run:
+
+```ts
+// face-worker.ts
+import { serve } from 'facewise/worker';
+import { yunet } from 'facewise/yunet';
+serve({ yunet });
+
+// page
+import { inWorker } from 'facewise/worker';
+const worker = new Worker(new URL('./face-worker.ts', import.meta.url), { type: 'module' });
+const backend = inWorker(yunet(), { worker });   // build it once: each new one loads a new session in the worker
+const result = await detect(image, { backend });   // tiled(inWorker(...)) cuts tiles on the page
+```
+
+The registry is keyed by the backend's `info.id` (`yunet`); a backend's `options` must be the factory's complete arguments, as plain data. Tested with YuNet; MediaPipe's loader needs `importScripts`, which module workers lack. Images are copied to bitmaps and transferred; a custom asset resolver cannot cross, assets resolve against the page. The live-camera half of this seam (frames from a `MediaStreamTrackProcessor`, with a `requestVideoFrameCallback` fallback) needs a real camera to test and is not built yet.
+
 ## Roadmap
 
-Video files (`track`: detect, track and cover every face in every frame, two passes with Mediabunny), a live camera, more backends (the browser Shape Detection API), a worker executor, embeddings, and cloud APIs reached through your own server. The design and the research behind it: `docs/research/face-facade-synthesis.md` and `docs/adr/`.
+Video files (`track`: detect, track and cover every face in every frame, two passes with Mediabunny), a live camera, more backends (the browser Shape Detection API), embeddings, and cloud APIs reached through your own server. The design and the research behind it: `docs/research/face-facade-synthesis.md` and `docs/adr/`.
 
 ## Develop
 
