@@ -63,6 +63,10 @@ const result = await detect(image, { backend });   // tiled(inWorker(...)) cuts 
 
 The registry is keyed by the backend's `info.id` (`yunet`); a backend's `options` must be the factory's complete arguments, as plain data. Tested with YuNet; MediaPipe's loader needs `importScripts`, which module workers lack. Images are copied to bitmaps and transferred; a custom asset resolver cannot cross, assets resolve against the page. The live-camera half of this seam (frames from a `MediaStreamTrackProcessor`, with a `requestVideoFrameCallback` fallback) needs a real camera to test and is not built yet.
 
+## Faces over time (the pure parts)
+
+`facewise/video` holds what needs no media: the `faces-over-time/1` data shape, a `Tracker` seam with a greedy-IoU default (`greedyIouTracker({ minIou, ttl })`: every detection starts a track, a lost one is carried by prediction for `ttl` seconds), and the covering policy `coversAt(t, tracks, { margin, hold, preroll, maxGap })`: recall-first, with a margin, a growing hold after a track ends, pre-roll before it starts, interpolation across gaps, and no smoothing that could shrink a cover. Decoding, detecting and encoding (`track(source)`, the two-pass redaction with Mediabunny) are browser-only and come next.
+
 ## Roadmap
 
 Video files (`track`: detect, track and cover every face in every frame, two passes with Mediabunny), a live camera, more backends (the browser Shape Detection API), embeddings, and cloud APIs reached through your own server. The design and the research behind it: `docs/research/face-facade-synthesis.md` and `docs/adr/`.
