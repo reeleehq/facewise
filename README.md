@@ -69,7 +69,7 @@ The registry is keyed by the backend's `info.id` (`yunet`); a backend's `options
 
 ## A video file, covered, in the browser
 
-`facewise/video/mediabunny` reads and writes the file with [Mediabunny](https://mediabunny.dev) (install it too: `npm i mediabunny`). Sound is copied, not re-encoded. A trim made without re-encoding is only honoured at its start: re-encode first if what was cut off its end must not come out. Not yet checked against a real clip in WebKit or Chromium (#1).
+`facewise/video/mediabunny` reads and writes the file with [Mediabunny](https://mediabunny.dev) (install it too: `npm i mediabunny`). Sound is copied, not re-encoded. A trim made without re-encoding is only honoured at its start: re-encode first if what was cut off its end must not come out. Both passes run end to end in WebKit and Chromium on a small synthetic clip (`npm run test:e2e:video`); not yet checked on a real-world clip (#1).
 
 ```ts
 import { coverRenderer, redact, track } from 'facewise/video';
@@ -96,7 +96,8 @@ Video files (`track`: detect, track and cover every face in every frame, two pas
 ```bash
 npm install
 npm test              # unit tests (schema, geometry, the detect path)
-npm run test:e2e      # MediaPipe and YuNet conformance in WebKit and Chromium on public-domain photos
+npm run test:e2e      # MediaPipe and YuNet conformance in WebKit and Chromium on public-domain photos, and the video e2e
+npm run test:e2e:video  # the two video passes alone, real Mediabunny, synthetic clip, stub detector (no model download)
 npm run build && npm run schema
 ```
 

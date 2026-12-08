@@ -12,6 +12,7 @@
     "test": "vitest run",
     "schema": "vite-node scripts/export-json-schema.ts",
     "test:e2e": "playwright test",
+    "test:e2e:video": "playwright test -c playwright.video.config.ts",
     "prepublishOnly": "npm run typecheck && npm test && npm run build"
   },
   "keywords": [
