@@ -111,3 +111,47 @@ describe('videoElementSource', () => {
     await expect(next).rejects.toThrow();
   });
 });
+
+describe('ending a live run', () => {
+  it('stop ends the frames and keeps what was seen, sampled irregularly', async () => {
+    const stop = new AbortController();
+    const f = fakeVideo();
+    const source = videoElementSource(f.video, { stop: stop.signal });
+    const result = track(source, { detector: async () => [{ box: { x: 0.1, y: 0.1, w: 0.2, h: 0.2 } }] }).toTracks();
+    await tick();
+    f.present(1);
+    await tick();
+    stop.abort();
+    const seen = await result;
+    expect(seen.tracks).toHaveLength(1);
+    expect(seen.sampling).toEqual({ kind: 'irregular' });
+    expect(f.listeners.size).toBe(0);
+  });
+
+  it('stop ends a camera that delivers nothing', async () => {
+    const stop = new AbortController();
+    let cancelled = false;
+    const source = mediaStreamSource({ getSettings: () => ({}) } as unknown as MediaStreamTrack, {
+      open: () => new ReadableStream<LiveFrame>({ cancel: () => void (cancelled = true) }),
+      stop: stop.signal,
+    });
+    const next = source.frames()[Symbol.asyncIterator]().next();
+    stop.abort();
+    expect((await next).done).toBe(true);
+    expect(cancelled).toBe(true);
+  });
+
+  it('refuses at once without a processor, and never goes back in time', async () => {
+    expect(() => mediaStreamSource({ getSettings: () => ({}) } as unknown as MediaStreamTrack)).toThrow(/videoElementSource/);
+    const f = fakeVideo();
+    const frames = videoElementSource(f.video).frames()[Symbol.asyncIterator]();
+    let next = frames.next();
+    f.present(5);
+    await next;
+    next = frames.next();
+    f.present(1); // seeked back: left out
+    await tick();
+    f.present(6);
+    expect((await next).value.t).toBe(1);
+  });
+});
