@@ -3,8 +3,8 @@
  * resolution to be written), ask the covering policy what to cover at each frame's time, hand
  * the frame and its boxes to a consumer callback that draws, and give the result to a sink that
  * encodes. The decoder (`FrameSource`), the drawing (`render`) and the encoder (`FrameSink`)
- * are the three seams, so this runs in Node with doubles; the Mediabunny source and the
- * MP4/H.264 sink are browser-only and plug in here (reeleehq/facewise#1).
+ * are the three seams, so this runs in Node with doubles; `coverRenderer` and the
+ * Mediabunny source and MP4/H.264 sink (`./mediabunny`) plug in here.
  *
  * Also the acceptance metric the issue names: {@link frameMissRate}, the share of
  * (frame, ground-truth face) pairs in which the face is not covered, a face counting as

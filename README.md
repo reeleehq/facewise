@@ -65,7 +65,22 @@ The registry is keyed by the backend's `info.id` (`yunet`); a backend's `options
 
 ## Faces over time (the pure parts)
 
-`facewise/video` holds what needs no media: the `faces-over-time/1` data shape, a `Tracker` seam with a greedy-IoU default (`greedyIouTracker({ minIou, ttl })`: every detection starts a track, a lost one is carried by prediction for `ttl` seconds), and the covering policy `coversAt(t, tracks, { margin, hold, preroll, maxGap })`: recall-first, with a margin, a growing hold after a track ends, pre-roll before it starts, interpolation across gaps, and no smoothing that could shrink a cover. Decoding, detecting and encoding (`track(source)`, the two-pass redaction with Mediabunny) are browser-only and come next.
+`facewise/video` holds what needs no media: the `faces-over-time/1` data shape, a `Tracker` seam with a greedy-IoU default (`greedyIouTracker({ minIou, ttl })`: every detection starts a track, a lost one is carried by prediction for `ttl` seconds), and the covering policy `coversAt(t, tracks, { margin, hold, preroll, maxGap })`: recall-first, with a margin, a growing hold after a track ends, pre-roll before it starts, interpolation across gaps, and no smoothing that could shrink a cover. `track(source, { detector })` and `redact(source, tracks, { render, sink })` are the two passes, over seams.
+
+## A video file, covered, in the browser
+
+`facewise/video/mediabunny` reads and writes the file with [Mediabunny](https://mediabunny.dev) (install it too: `npm i mediabunny`). Sound is copied, not re-encoded. Not yet checked against a real clip in WebKit or Chromium (#1).
+
+```ts
+import { coverRenderer, redact, track } from 'facewise/video';
+import { mediabunnySink, mediabunnySource } from 'facewise/video/mediabunny';
+
+const small = await mediabunnySource(file); // ~640 px, for detection
+const faces = await track(small, { detector }).toTracks();
+const full = await mediabunnySource(file, { width: null });
+const sink = await mediabunnySink({ audioFrom: file, fps: full.fps });
+const mp4 = await redact(full, faces, { render: coverRenderer(full.decoded), sink });
+```
 
 ## Roadmap
 

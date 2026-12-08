@@ -32,6 +32,7 @@
     "@mediapipe/tasks-vision": "^1.2.3",
     "@playwright/test": "^1.65.1",
     "@types/node": "^26.6.10",
+    "mediabunny": "^1.66.5",
     "onnxruntime-web": "^1.31.1",
     "tsup": "^8.5.1",
     "typescript": "^5.9.3",
@@ -66,6 +67,10 @@
     "./video": {
       "types": "./dist/video/index.d.ts",
       "import": "./dist/video/index.js"
+    },
+    "./video/mediabunny": {
+      "types": "./dist/video/mediabunny.d.ts",
+      "import": "./dist/video/mediabunny.js"
     }
   },
   "types": "./dist/index.d.ts",
@@ -84,7 +89,8 @@
   },
   "peerDependencies": {
     "@mediapipe/tasks-vision": "^1.2.3",
-    "onnxruntime-web": "^1.31.0"
+    "onnxruntime-web": "^1.31.0",
+    "mediabunny": "^1.66.5"
   },
   "wads": {
     "ci": {
@@ -112,6 +118,9 @@
       "optional": true
     },
     "onnxruntime-web": {
+      "optional": true
+    },
+    "mediabunny": {
       "optional": true
     }
   }
