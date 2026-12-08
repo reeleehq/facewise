@@ -61,7 +61,7 @@ const backend = inWorker(yunet(), { worker });   // build it once: each new one 
 const result = await detect(image, { backend });   // tiled(inWorker(...)) cuts tiles on the page
 ```
 
-The registry is keyed by the backend's `info.id` (`yunet`); a backend's `options` must be the factory's complete arguments, as plain data. Tested with YuNet; MediaPipe's loader needs `importScripts`, which module workers lack. Images are copied to bitmaps and transferred; a custom asset resolver cannot cross, assets resolve against the page. The live-camera half of this seam (frames from a `MediaStreamTrackProcessor`, with a `requestVideoFrameCallback` fallback) needs a real camera to test and is not built yet.
+The registry is keyed by the backend's `info.id` (`yunet`); a backend's `options` must be the factory's complete arguments, as plain data. Tested with YuNet; MediaPipe's loader needs `importScripts`, which module workers lack. Images are copied to bitmaps and transferred; a custom asset resolver cannot cross, assets resolve against the page. For a live camera, `facewise/video` has `mediaStreamSource(videoTrack)` (a `MediaStreamTrackProcessor`) and the fallback `videoElementSource(video)` (`requestVideoFrameCallback`), both for `track(source, { detector })`, ended with their `stop` option and both skipping frames a slow detector cannot keep up with. Not yet tried on a real camera.
 
 ## Faces over time (the pure parts)
 

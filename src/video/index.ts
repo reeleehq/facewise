@@ -12,3 +12,4 @@ export { coversAt, dilate, DEFAULT_COVERING, type CoveringPolicy } from './polic
 export { track, DEFAULT_PRODUCER, type FaceFrame, type FaceTracking, type FrameDetector, type FrameSource, type SourceFrame, type TrackOptions } from './track';
 export { coverFrames, coveredFraction, frameMissRate, redact, type CoveredFrame, type CoverRenderer, type FrameSink, type RedactOptions, type TruthFrame } from './cover';
 export { coverRenderer, toPixels, type CoverCanvas, type CoverContext, type CoverRendererOptions } from './render';
+export { mediaStreamSource, videoElementSource, type FrameCallbackVideo, type LiveFrame, type LiveSourceOptions, type MediaStreamSourceOptions } from './live';

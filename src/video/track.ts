@@ -29,6 +29,8 @@ export interface FrameSource {
   /** Seconds. */
   duration: number;
   fps?: number;
+  /** Frames are skipped as the consumer falls behind (a live source): no steady spacing. */
+  irregular?: boolean;
   frames(signal?: AbortSignal): AsyncIterable<SourceFrame>;
 }
 
@@ -104,8 +106,9 @@ export function track(source: FrameSource, options: TrackOptions): FaceTracking 
         schema: 'faces-over-time/1',
         media: { width: source.width, height: source.height, duration: source.duration, ...(fps !== undefined ? { fps } : {}) },
         producer,
-        sampling:
-          every === 1
+        sampling: source.irregular
+          ? { kind: 'irregular' }
+          : every === 1
             ? { kind: 'every-frame' }
             : fps !== undefined
               ? { kind: 'every-n', intervalS: every / fps }
