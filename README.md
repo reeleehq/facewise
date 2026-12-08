@@ -69,7 +69,7 @@ The registry is keyed by the backend's `info.id` (`yunet`); a backend's `options
 
 ## A video file, covered, in the browser
 
-`facewise/video/mediabunny` reads and writes the file with [Mediabunny](https://mediabunny.dev) (install it too: `npm i mediabunny`). Sound is copied, not re-encoded. Not yet checked against a real clip in WebKit or Chromium (#1).
+`facewise/video/mediabunny` reads and writes the file with [Mediabunny](https://mediabunny.dev) (install it too: `npm i mediabunny`). Sound is copied, not re-encoded. A trim made without re-encoding is only honoured at its start: re-encode first if what was cut off its end must not come out. Not yet checked against a real clip in WebKit or Chromium (#1).
 
 ```ts
 import { coverRenderer, redact, track } from 'facewise/video';
@@ -79,7 +79,12 @@ const small = await mediabunnySource(file); // ~640 px, for detection
 const faces = await track(small, { detector }).toTracks();
 const full = await mediabunnySource(file, { width: null });
 const sink = await mediabunnySink({ audioFrom: file, fps: full.fps });
-const mp4 = await redact(full, faces, { render: coverRenderer(full.decoded), sink });
+const mp4 = await redact(full, faces, { render: coverRenderer(full.decoded), sink }).catch(async (e) => {
+  await sink.cancel();
+  throw e;
+});
+small.close();
+full.close();
 ```
 
 ## Roadmap

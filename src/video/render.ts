@@ -16,6 +16,12 @@ export interface CoverCanvas {
 
 export interface CoverContext {
   fillStyle: unknown;
+  globalAlpha: number;
+  globalCompositeOperation: string;
+  filter: string;
+  save(): void;
+  restore(): void;
+  setTransform(a: number, b: number, c: number, d: number, e: number, f: number): void;
   drawImage(image: never, x: number, y: number, w: number, h: number): void;
   fillRect(x: number, y: number, w: number, h: number): void;
 }
@@ -24,7 +30,7 @@ export interface CoverRendererOptions<C extends CoverCanvas> {
   /** The size written, in pixels. */
   width: number;
   height: number;
-  /** Default: black. */
+  /** An opaque colour; default: black. A see-through one is refused. */
   fill?: string;
   /** Default: an `OffscreenCanvas` (browsers and workers). */
   createCanvas?: (width: number, height: number) => C;
@@ -32,8 +38,18 @@ export interface CoverRendererOptions<C extends CoverCanvas> {
   paint?: (ctx: CoverContext, x: number, y: number, w: number, h: number, frame: CoveredFrame) => void;
 }
 
-/** A normalised box in whole pixels, rounded OUTWARD (never smaller than asked) and kept inside. */
+/** A canvas reads an opaque colour back in this form (and ignores one it cannot parse). */
+const OPAQUE = /^#([0-9a-f]{3}){1,2}$/i;
+
+/**
+ * A normalised box in whole pixels, rounded OUTWARD (never smaller than asked) and kept inside.
+ * A box that is not a box (not a number, no area, inverted) raises: painting nothing in its
+ * place would leave a face showing.
+ */
 export function toPixels(box: Box, width: number, height: number): [x: number, y: number, w: number, h: number] {
+  if (![box.x, box.y, box.w, box.h].every(Number.isFinite) || box.w <= 0 || box.h <= 0) {
+    throw new RangeError(`facewise: not a box to cover: ${JSON.stringify(box)}`);
+  }
   const eps = 1e-6;
   const x0 = Math.max(0, Math.floor(box.x * width + eps));
   const y0 = Math.max(0, Math.floor(box.y * height + eps));
@@ -45,7 +61,7 @@ export function toPixels(box: Box, width: number, height: number): [x: number, y
 export function coverRenderer<C extends CoverCanvas = OffscreenCanvas>({
   width,
   height,
-  fill = '#000',
+  fill = '#000000',
   createCanvas = (w, h) => new OffscreenCanvas(w, h) as unknown as C,
   paint,
 }: CoverRendererOptions<C>): CoverRenderer<C> {
@@ -54,13 +70,24 @@ export function coverRenderer<C extends CoverCanvas = OffscreenCanvas>({
     canvas ??= createCanvas(width, height);
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('facewise: no 2d context to draw the covers on');
+    // whatever a `paint` left behind must not move or fade this frame or its covers
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.filter = 'none';
     // raises for an ImageData frame, which is better than writing an uncovered or blank one
     ctx.drawImage(frame.image as never, 0, 0, width, height);
+    ctx.fillStyle = '#000000';
     ctx.fillStyle = fill;
+    if (!OPAQUE.test(String(ctx.fillStyle))) throw new Error(`facewise: the cover colour must be opaque, got ${fill}`);
     for (const box of frame.boxes) {
       const [x, y, w, h] = toPixels(box, width, height);
-      if (paint) paint(ctx, x, y, w, h, frame);
-      else ctx.fillRect(x, y, w, h);
+      if (!paint) ctx.fillRect(x, y, w, h);
+      else {
+        ctx.save();
+        paint(ctx, x, y, w, h, frame);
+        ctx.restore();
+      }
     }
     return canvas;
   };

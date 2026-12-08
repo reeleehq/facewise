@@ -2,15 +2,20 @@ import { describe, expect, it } from 'vitest';
 import { coverRenderer, redact, toPixels, type CoveredFrame, type FaceTrack } from '../src/video/index';
 import { mediabunnySink, mediabunnySource, type MediabunnyLib } from '../src/video/mediabunny';
 
-const fakeCanvas = (log: unknown[]) => (width: number, height: number) => ({
-  width,
-  height,
-  getContext: () => ({
+const fakeCanvas = (log: unknown[]) => (width: number, height: number) => {
+  const ctx = {
     fillStyle: '' as unknown,
-    drawImage: (image: unknown) => void log.push(['frame', image]),
+    globalAlpha: 1,
+    globalCompositeOperation: 'source-over',
+    filter: 'none',
+    save: () => void log.push(['save']),
+    restore: () => void log.push(['restore']),
+    setTransform: () => {},
+    drawImage: (image: unknown) => void log.push(['frame', image, ctx.globalAlpha]),
     fillRect: (...r: number[]) => void log.push(['fill', ...r]),
-  }),
-});
+  };
+  return { width, height, getContext: () => ctx };
+};
 
 describe('coverRenderer', () => {
   it('rounds a box outward and keeps it inside the frame', () => {
@@ -24,7 +29,33 @@ describe('coverRenderer', () => {
     const frame = (image: string): CoveredFrame => ({ t: 0, image: image as never, boxes: [{ x: 0.5, y: 0.5, w: 0.25, h: 0.25 }] });
     const a = render(frame('a'));
     expect(render(frame('b'))).toBe(a);
-    expect(log).toEqual([['frame', 'a'], ['fill', 100, 50, 50, 25], ['frame', 'b'], ['fill', 100, 50, 50, 25]]);
+    expect(log).toEqual([['frame', 'a', 1], ['fill', 100, 50, 50, 25], ['frame', 'b', 1], ['fill', 100, 50, 50, 25]]);
+  });
+});
+
+const oneBox: CoveredFrame = { t: 0, image: 'a' as never, boxes: [{ x: 0, y: 0, w: 0.5, h: 0.5 }] };
+
+describe('coverRenderer never lets a face through quietly', () => {
+  it('raises on a box that is not one', () => {
+    for (const bad of [{ x: NaN, y: 0, w: 0.1, h: 0.1 }, { x: 0.5, y: 0.5, w: -0.1, h: 0.1 }, { x: 0, y: 0, w: 0.1, h: 0 }]) {
+      expect(() => toPixels(bad, 100, 100)).toThrow(RangeError);
+    }
+  });
+
+  it('refuses a see-through colour', () => {
+    for (const fill of ['rgba(0, 0, 0, 0.5)', 'transparent', '#00000080']) {
+      const render = coverRenderer({ width: 10, height: 10, fill, createCanvas: fakeCanvas([]) });
+      expect(() => render(oneBox)).toThrow(/opaque/);
+    }
+  });
+
+  it('undoes what a custom paint leaves on the canvas', () => {
+    const log: unknown[] = [];
+    const render = coverRenderer({ width: 10, height: 10, createCanvas: fakeCanvas(log), paint: (ctx) => void (ctx.globalAlpha = 0.1) });
+    render(oneBox);
+    render(oneBox);
+    expect(log.filter((l) => (l as unknown[])[0] === 'frame')).toEqual([['frame', 'a', 1], ['frame', 'a', 1]]);
+    expect(log).toContainEqual(['restore']);
   });
 });
 
@@ -34,6 +65,7 @@ function fakeLib({ audioCodec = 'aac' as string | null, hasVideo = true } = {}) 
   const packets = [0, 0.2, 0.4, 0.6, 0.8].map((timestamp) => ({ timestamp }));
   const lib = {
     ALL_FORMATS: [],
+    QUALITY_HIGH: 'high',
     BlobSource: class {},
     Input: class {
       getPrimaryVideoTrack = async () =>
@@ -44,8 +76,8 @@ function fakeLib({ audioCodec = 'aac' as string | null, hasVideo = true } = {}) 
     },
     CanvasSink: class {
       constructor(_track: unknown, readonly options: { width: number; height: number }) {}
-      async *canvases() {
-        for (const timestamp of [0, 0.5, 1]) yield { canvas: `${this.options.width}x${this.options.height}`, timestamp };
+      async *canvases(from = -Infinity) {
+        for (const timestamp of [-0.5, 0, 0.5, 1].filter((t) => t >= from)) yield { canvas: `${this.options.width}x${this.options.height}`, timestamp };
       }
     },
     Mp4OutputFormat: class {

@@ -12,6 +12,10 @@
  * const mp4 = await redact(full, faces, { render: coverRenderer(full.decoded), sink });
  * ```
  *
+ * A trim made without re-encoding is only half honoured by the reader: frames before its start
+ * are left out, frames after its end are still there. Re-encode such a file first if what was
+ * trimmed off must not come out.
+ *
  * The library is a seam (`lib`), loaded on first use.
  */
 import type { FrameSink } from './cover';
@@ -21,7 +25,6 @@ export type MediabunnyLib = typeof import('mediabunny');
 
 /** What detection reads: wide enough for faces, small enough to be fast. */
 export const DEFAULT_DECODE_WIDTH = 640;
-export const DEFAULT_BITRATE = 8_000_000;
 const DEFAULT_FPS = 30;
 
 const load = (lib?: MediabunnyLib): Promise<MediabunnyLib> => (lib ? Promise.resolve(lib) : import('mediabunny'));
@@ -47,11 +50,17 @@ export async function mediabunnySource(
 ): Promise<MediabunnySource> {
   const mb = await load(lib);
   const input = openInput(mb, file);
-  const video = await input.getPrimaryVideoTrack();
-  if (!video) {
+  try {
+    return await readSource(mb, input, width);
+  } catch (error) {
     input.dispose();
-    throw new Error('facewise: the file has no video track');
+    throw error;
   }
+}
+
+async function readSource(mb: MediabunnyLib, input: ReturnType<typeof openInput>, width: number | null): Promise<MediabunnySource> {
+  const video = await input.getPrimaryVideoTrack();
+  if (!video) throw new Error('facewise: the file has no video track');
   const [ownWidth, ownHeight] = [await video.getDisplayWidth(), await video.getDisplayHeight()];
   const scale = width === null ? 1 : Math.min(1, width / ownWidth);
   const decoded = { width: even(ownWidth * scale), height: even(ownHeight * scale) };
@@ -61,10 +70,11 @@ export async function mediabunnySource(
     width: ownWidth,
     height: ownHeight,
     duration: await input.computeDuration(),
-    ...(averagePacketRate > 0 ? { fps: averagePacketRate } : {}),
+    ...(Number.isFinite(averagePacketRate) && averagePacketRate > 0 ? { fps: averagePacketRate } : {}),
     decoded,
     async *frames(signal?: AbortSignal) {
-      for await (const { canvas, timestamp } of sink.canvases()) {
+      // from 0: what lies before it was cut off the start
+      for await (const { canvas, timestamp } of sink.canvases(0)) {
         signal?.throwIfAborted();
         yield { t: timestamp, image: canvas };
       }
@@ -78,6 +88,7 @@ export interface MediabunnySinkOptions {
   audioFrom?: Blob;
   /** Each frame is shown for `1 / fps` seconds (the source's `fps`). */
   fps?: number;
+  /** Bits per second; default: Mediabunny's high quality, which scales with the picture. */
   bitrate?: number;
   lib?: MediabunnyLib;
 }
@@ -91,7 +102,7 @@ export interface MediabunnySink extends FrameSink<OffscreenCanvas | HTMLCanvasEl
  * An MP4/H.264 writer. Every `write` must be given the SAME canvas, redrawn (what
  * `coverRenderer` does). Sound that MP4 cannot carry is an error, never silently dropped.
  */
-export async function mediabunnySink({ audioFrom, fps = DEFAULT_FPS, bitrate = DEFAULT_BITRATE, lib }: MediabunnySinkOptions = {}): Promise<MediabunnySink> {
+export async function mediabunnySink({ audioFrom, fps = DEFAULT_FPS, bitrate, lib }: MediabunnySinkOptions = {}): Promise<MediabunnySink> {
   const mb = await load(lib);
   const format = new mb.Mp4OutputFormat({ fastStart: 'in-memory' });
   const output = new mb.Output({ format, target: new mb.BufferTarget() });
@@ -103,16 +114,23 @@ export async function mediabunnySink({ audioFrom, fps = DEFAULT_FPS, bitrate = D
   // prepared up front, so a file whose sound cannot be copied fails before any work
   async function prepareAudio(file: Blob) {
     audioInput = openInput(mb, file);
+    try {
+      return await readAudio(audioInput);
+    } catch (error) {
+      audioInput.dispose();
+      throw error;
+    }
+  }
+  async function readAudio(audioInput: ReturnType<typeof openInput>) {
     const track = await audioInput.getPrimaryAudioTrack();
     if (!track) return undefined;
     const codec = await track.getCodec();
-    if (!codec || !format.getSupportedAudioCodecs().includes(codec)) {
-      audioInput.dispose();
+    const decoderConfig = await track.getDecoderConfig();
+    if (!codec || !decoderConfig || !format.getSupportedAudioCodecs().includes(codec)) {
       throw new Error(`facewise: cannot copy the sound (${codec ?? 'unknown codec'}) into an MP4`);
     }
     const source = new mb.EncodedAudioPacketSource(codec);
     const packets = new mb.EncodedPacketSink(track);
-    const decoderConfig = await track.getDecoderConfig();
     let next = await packets.getFirstPacket();
     let first = true;
     return {
@@ -120,7 +138,7 @@ export async function mediabunnySink({ audioFrom, fps = DEFAULT_FPS, bitrate = D
       // alongside the pictures, so the muxer never holds the whole of one to wait for the other
       async copy(until: number) {
         while (next && next.timestamp <= until) {
-          await source.add(next, first && decoderConfig ? { decoderConfig } : undefined);
+          await source.add(next, first ? { decoderConfig } : undefined);
           first = false;
           next = await packets.getNextPacket(next);
         }
@@ -133,7 +151,7 @@ export async function mediabunnySink({ audioFrom, fps = DEFAULT_FPS, bitrate = D
     async write(t, out) {
       if (!video) {
         canvas = out;
-        video = new mb.CanvasSource(out, { codec: 'avc', bitrate });
+        video = new mb.CanvasSource(out, { codec: 'avc', ...(bitrate ? { bitrate } : { quality: mb.QUALITY_HIGH }) });
         output.addVideoTrack(video);
         if (audio) {
           output.addAudioTrack(audio.source);
@@ -147,9 +165,12 @@ export async function mediabunnySink({ audioFrom, fps = DEFAULT_FPS, bitrate = D
     },
     async finish() {
       if (!video) throw new Error('facewise: no frame was written');
-      await copyAudio?.(Infinity);
-      await output.finalize();
-      audioInput?.dispose();
+      try {
+        await copyAudio?.(Infinity);
+        await output.finalize();
+      } finally {
+        audioInput?.dispose();
+      }
       const { buffer } = output.target;
       if (!buffer) throw new Error('facewise: the MP4 was not written');
       return new Blob([buffer], { type: 'video/mp4' });
