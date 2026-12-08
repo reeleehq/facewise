@@ -103,6 +103,17 @@ describe('videoElementSource', () => {
     expect(f.listeners.size).toBe(0);
   });
 
+  it('ends when the element is emptied while a frame is being worked on', async () => {
+    const f = fakeVideo();
+    const frames = videoElementSource(f.video).frames()[Symbol.asyncIterator]();
+    const next = frames.next();
+    f.present(1);
+    await next;
+    f.fire('emptied'); // nobody is waiting for a frame now, and none will come
+    expect((await frames.next()).done).toBe(true);
+    expect(f.listeners.size).toBe(0);
+  });
+
   it('stops on abort', async () => {
     const f = fakeVideo();
     const abort = new AbortController();
