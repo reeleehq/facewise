@@ -3,6 +3,8 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: 'e2e',
+  // a spec skipped in every browser fails the run
+  globalSetup: './e2e/require-a-run.ts',
   timeout: 180_000,
   use: { baseURL: 'http://localhost:4321/' },
   webServer: {

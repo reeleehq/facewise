@@ -9,4 +9,5 @@ import base from './playwright.config';
 const VITE = 'npx vite --config e2e/vite.config.ts';
 const server = Array.isArray(base.webServer) ? base.webServer[0] : base.webServer!;
 
-export default defineConfig({ ...base, testMatch: 'video.spec.ts', webServer: { ...server, command: VITE } });
+// never a server some other checkout left running on the same port
+export default defineConfig({ ...base, testMatch: 'video.spec.ts', webServer: { ...server, command: VITE, reuseExistingServer: false } });
