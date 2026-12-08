@@ -145,34 +145,44 @@ export function videoElementSource(video: HTMLVideoElement | FrameCallbackVideo,
     async *frames(signal?: AbortSignal): AsyncGenerator<SourceFrame> {
       let first: number | undefined;
       let last = -Infinity;
-      for (;;) {
-        signal?.throwIfAborted();
-        if (v.ended || stop?.aborted) return;
-        const time = await new Promise<number | null>((resolve) => {
-          const done = (t: number | null) => {
-            v.cancelVideoFrameCallback(handle);
-            v.removeEventListener('ended', onEnd);
-            v.removeEventListener('emptied', onEnd);
-            v.removeEventListener('error', onEnd);
-            signal?.removeEventListener('abort', onEnd);
-            stop?.removeEventListener('abort', onEnd);
-            resolve(t);
-          };
-          const onEnd = () => done(null);
-          const handle = v.requestVideoFrameCallback((_now, { mediaTime }) => done(mediaTime));
-          v.addEventListener('ended', onEnd);
-          v.addEventListener('emptied', onEnd);
-          v.addEventListener('error', onEnd);
-          signal?.addEventListener('abort', onEnd);
-          stop?.addEventListener('abort', onEnd);
-        });
-        signal?.throwIfAborted();
-        if (time === null) return;
-        first ??= time;
-        // a seek back or a loop: a tracker needs time to move forward
-        if (time - first <= last) continue;
-        last = time - first;
-        yield { t: time - first, image: v as unknown as HTMLVideoElement };
+      // Listened for across the whole run: the element can be emptied or fail while the
+      // consumer is busy with a frame, and no frame callback would follow.
+      let over = false;
+      let wake: (() => void) | undefined;
+      const onOver = () => {
+        over = true;
+        wake?.();
+      };
+      const events = ['ended', 'emptied', 'error'] as const;
+      for (const event of events) v.addEventListener(event, onOver);
+      try {
+        for (;;) {
+          signal?.throwIfAborted();
+          if (v.ended || over || stop?.aborted) return;
+          const time = await new Promise<number | null>((resolve) => {
+            const done = (t: number | null) => {
+              wake = undefined;
+              v.cancelVideoFrameCallback(handle);
+              signal?.removeEventListener('abort', onEnd);
+              stop?.removeEventListener('abort', onEnd);
+              resolve(t);
+            };
+            const onEnd = () => done(null);
+            const handle = v.requestVideoFrameCallback((_now, { mediaTime }) => done(mediaTime));
+            wake = onEnd;
+            signal?.addEventListener('abort', onEnd);
+            stop?.addEventListener('abort', onEnd);
+          });
+          signal?.throwIfAborted();
+          if (time === null) return;
+          first ??= time;
+          // a seek back or a loop: a tracker needs time to move forward
+          if (time - first <= last) continue;
+          last = time - first;
+          yield { t: time - first, image: v as unknown as HTMLVideoElement };
+        }
+      } finally {
+        for (const event of events) v.removeEventListener(event, onOver);
       }
     },
   };
