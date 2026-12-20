@@ -65,7 +65,7 @@ The registry is keyed by the backend's `info.id` (`yunet`); a backend's `options
 
 ## Faces over time (the pure parts)
 
-`facewise/video` holds what needs no media: the `faces-over-time/1` data shape, a `Tracker` seam with a greedy-IoU default (`greedyIouTracker({ minIou, ttl })`: every detection starts a track, a lost one is carried by prediction for `ttl` seconds), and the covering policy `coversAt(t, tracks, { margin, hold, preroll, maxGap })`: recall-first, with a margin, a growing hold after a track ends, pre-roll before it starts, interpolation across gaps, and no smoothing that could shrink a cover. `track(source, { detector })` and `redact(source, tracks, { render, sink })` are the two passes, over seams.
+`facewise/video` holds what needs no media: the `faces-over-time/1` data shape, a `Tracker` seam with a greedy-IoU default (`greedyIouTracker({ minIou, ttl })`: every detection starts a track, a lost one is carried by prediction for `ttl` seconds), and the covering policy `coversAt(t, tracks, { margin, hold, preroll, maxGap })`: recall-first, with a margin, a growing hold after a track ends, pre-roll before it starts, the whole span between two detections covered (every box seen in it, each end growing with distance), and no smoothing that could shrink a cover. `track(source, { detector })` and `redact(source, tracks, { render, sink })` are the two passes, over seams.
 
 ## A video file, covered, in the browser
 
