@@ -85,13 +85,58 @@ describe('coversAt', () => {
     expect(coversAt(1.51, [t], policy)).toHaveLength(0);
   });
 
-  it('interpolates a gap from both ends, and for a gap longer than maxGap covers each end on its own', () => {
+  it('covers a gap by the union of both ends (holding the interpolation), and for a gap longer than maxGap covers each end on its own', () => {
     const t = track([[0, box(0.1, 0.1)], [1, box(0.5, 0.1)]]);
-    expect(coversAt(0.5, [t], policy)[0].x).toBeCloseTo(0.3);
+    const [mid] = coversAt(0.5, [t], policy);
+    expect(mid.x).toBeLessThanOrEqual(0.1 + 1e-9);
+    expect(contains(mid, box(0.1, 0.1))).toBe(true);
+    expect(contains(mid, box(0.5, 0.1))).toBe(true);
+    expect(contains(mid, box(0.3, 0.1))).toBe(true); // the straight-line interpolation
     const far = track([[0, box(0.1, 0.1)], [3, box(0.5, 0.1)]]);
     expect(coversAt(1, [far], policy)).toHaveLength(0); // past hold from one end, before preroll of the other
     expect(coversAt(0.4, [far], policy)[0].x).toBeGreaterThan(0.09); // held from the first
     expect(coversAt(2.9, [far], policy)[0].x).toBeCloseTo(0.5, 1); // preroll of the second
+  });
+
+  it('covers a face that left the straight line between two detections (facewise#16)', () => {
+    // a face that turns away and back inside the box the two detections span
+    const turned = track([[0, box(0.1, 0.1)], [1, box(0.5, 0.5)]]);
+    for (const at of [0.1, 0.5, 0.9]) {
+      const c = coversAt(at, [turned], policy)[0];
+      expect(contains(c, box(0.1, 0.5)), `at ${at}`).toBe(true); // a corner off the diagonal
+      expect(contains(c, box(0.5, 0.1)), `at ${at}`).toBe(true);
+    }
+  });
+
+  it('covers the span between two detections, predictions included, and never less than a hold of that length', () => {
+    // detected at 0 and 0.6, with straight-line predictions between: a face that ducked below the
+    // predictions and came back is still inside the span's cover (facewise#16)
+    const t = track([[0, box(0.4, 0.4)], [0.2, box(0.45, 0.5), 'predicted'], [0.4, box(0.5, 0.4), 'predicted'], [0.6, box(0.55, 0.4)]]);
+    for (const at of [0.1, 0.2, 0.3, 0.4, 0.5]) {
+      const [c] = coversAt(at, [t], policy);
+      expect(contains(c, box(0.4, 0.4)), `at ${at}`).toBe(true);
+      expect(contains(c, box(0.55, 0.4)), `at ${at}`).toBe(true);
+      expect(contains(c, box(0.45, 0.5)), `at ${at}`).toBe(true); // a prediction off the line between the ends
+    }
+    // a detection's own frame stays tight
+    expect(coversAt(0, [t], policy)[0]).toEqual(box(0.4, 0.4));
+    // a bridged gap covers at least what holding the earlier box would
+    const gap = track([[0, box(0.1, 0.1)], [1, box(0.5, 0.1)]]);
+    for (const at of [0.2, 0.5, 0.8]) expect(contains(coversAt(at, [gap], policy)[0], coversAt(at, [track([[0, box(0.1, 0.1)]])], { ...policy, hold: 1 })[0])).toBe(true);
+  });
+
+  it('a track from the tracker, with misses between detections, never uncovers its predicted span', () => {
+    const tr = greedyIouTracker({ ttl: 0.5 });
+    tr.update(0, [{ box: box(0.4, 0.4), score: 0.9 }]);
+    tr.update(0.1, []);
+    tr.update(0.2, []);
+    tr.update(0.3, [{ box: box(0.42, 0.4), score: 0.9 }]);
+    const tracks = tr.tracks();
+    for (const at of [0.05, 0.1, 0.15, 0.2, 0.25]) {
+      const [c] = coversAt(at, tracks, policy);
+      expect(contains(c, box(0.4, 0.4)), `at ${at}`).toBe(true);
+      expect(contains(c, box(0.42, 0.4)), `at ${at}`).toBe(true);
+    }
   });
 
   it('ignores low-score observations when asked, never unscored ones', () => {
