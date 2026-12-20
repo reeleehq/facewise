@@ -5,7 +5,7 @@
  * leaks an identity (docs/research/browser-video-face-pipeline.md, "The covering policy").
  *
  * For each track at `t`: the observed box where one exists (a prediction counts); between two
- * observations a gap up to `maxGap` between two detections is covered by everything seen in it, ends growing (offline lookahead); before
+ * observations a gap up to `maxGap` between two detections is covered by everything seen in it (predictions included), its ends growing (offline lookahead); before
  * the first observation the first box is held back `preroll` seconds (faces enter the frame
  * before they are detected); after the last it is held `hold` seconds and grows with age. Every
  * box is then enlarged by `margin`. Nothing here ever shrinks a cover to smooth it: there is
@@ -23,7 +23,7 @@ export interface CoveringPolicy {
   holdGrowth?: number;
   /** Seconds to cover before a track's first observation. */
   preroll?: number;
-  /** Longest gap between two observations covered by the union of both ends rather than held from one end. */
+  /** Longest gap between two detections covered by everything seen in it (rather than held from one end). */
   maxGap?: number;
   /** Ignore observations with a detector score below this (unscored observations always count). */
   minScore?: number;
@@ -83,11 +83,12 @@ function _boxAt(obs: readonly FaceObservation[], t: number, p: Required<Covering
   if (prev.t === t && prev.source === 'detected') return prev.box;
   // between two DETECTIONS (a tracker's predictions are straight-line guesses, not sightings):
   // everything seen from one to the other is covered across the whole span
+  // (scans stop at maxGap: a longer span is never bridged, and a track need not be walked end to end)
   let i0 = lo - 1;
-  while (i0 >= 0 && obs[i0].source !== 'detected') i0--;
+  while (i0 >= 0 && obs[i0].source !== 'detected' && t - obs[i0].t <= p.maxGap) i0--;
   let i1 = lo;
-  while (i1 < obs.length && obs[i1].source !== 'detected') i1++;
-  if (i0 >= 0 && i1 < obs.length && obs[i1].t - obs[i0].t <= p.maxGap) return _gapCover(obs, i0, i1, t, p);
+  while (i1 < obs.length && obs[i1].source !== 'detected' && obs[i1].t - t <= p.maxGap) i1++;
+  if (i0 >= 0 && i1 < obs.length && obs[i0].source === 'detected' && obs[i1].source === 'detected' && obs[i1].t - obs[i0].t <= p.maxGap) return _gapCover(obs, i0, i1, t, p);
   if (prev.t === t) return prev.box;
   if (next && next.t - prev.t <= p.maxGap) return _gapCover(obs, lo - 1, lo, t, p);
   const age = t - prev.t;

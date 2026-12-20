@@ -111,12 +111,12 @@ describe('coversAt', () => {
   it('covers the span between two detections, predictions included, and never less than a hold of that length', () => {
     // detected at 0 and 0.6, with straight-line predictions between: a face that ducked below the
     // predictions and came back is still inside the span's cover (facewise#16)
-    const t = track([[0, box(0.4, 0.4)], [0.2, box(0.45, 0.4), 'predicted'], [0.4, box(0.5, 0.4), 'predicted'], [0.6, box(0.55, 0.4)]]);
+    const t = track([[0, box(0.4, 0.4)], [0.2, box(0.45, 0.5), 'predicted'], [0.4, box(0.5, 0.4), 'predicted'], [0.6, box(0.55, 0.4)]]);
     for (const at of [0.1, 0.2, 0.3, 0.4, 0.5]) {
       const [c] = coversAt(at, [t], policy);
       expect(contains(c, box(0.4, 0.4)), `at ${at}`).toBe(true);
       expect(contains(c, box(0.55, 0.4)), `at ${at}`).toBe(true);
-      expect(contains(c, box(0.47, 0.4)), `at ${at}`).toBe(true);
+      expect(contains(c, box(0.45, 0.5)), `at ${at}`).toBe(true); // a prediction off the line between the ends
     }
     // a detection's own frame stays tight
     expect(coversAt(0, [t], policy)[0]).toEqual(box(0.4, 0.4));
