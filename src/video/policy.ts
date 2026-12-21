@@ -66,6 +66,25 @@ function _gapCover(obs: readonly FaceObservation[], i0: number, i1: number, t: n
   return _unionAll([...obs.slice(i0, i1 + 1).map((o) => o.box), ...grown]);
 }
 
+/**
+ * The cover at a detection's own frame `k`: its box united with the covers its two neighbouring
+ * gaps (to the previous and to the next detection, each within `maxGap`) ask for at this very
+ * instant, so the cover does not shrink to the single box here and widen again on the frames
+ * between detections (a pulse of about 2x with a detector run every n-th frame, facewise#19).
+ * Only ever larger than the lone box: recall over precision.
+ */
+function _detectedCover(obs: readonly FaceObservation[], k: number, p: Required<CoveringPolicy>): Box {
+  const t = obs[k].t;
+  const boxes: Box[] = [obs[k].box];
+  let i0 = k - 1;
+  while (i0 >= 0 && obs[i0].source !== 'detected' && t - obs[i0].t <= p.maxGap) i0--;
+  if (i0 >= 0 && obs[i0].source === 'detected' && t - obs[i0].t <= p.maxGap) boxes.push(_gapCover(obs, i0, k, t, p));
+  let i1 = k + 1;
+  while (i1 < obs.length && obs[i1].source !== 'detected' && obs[i1].t - t <= p.maxGap) i1++;
+  if (i1 < obs.length && obs[i1].source === 'detected' && obs[i1].t - t <= p.maxGap) boxes.push(_gapCover(obs, k, i1, t, p));
+  return _unionAll(boxes);
+}
+
 /** The box one track asks to be covered at `t`, before the margin, or null when it asks nothing. */
 function _boxAt(obs: readonly FaceObservation[], t: number, p: Required<CoveringPolicy>): Box | null {
   if (!obs.length) return null;
@@ -80,7 +99,7 @@ function _boxAt(obs: readonly FaceObservation[], t: number, p: Required<Covering
   const prev = lo > 0 ? obs[lo - 1] : undefined;
   const next = lo < obs.length ? obs[lo] : undefined;
   if (!prev) return next && next.t - t <= p.preroll ? next.box : null;
-  if (prev.t === t && prev.source === 'detected') return prev.box;
+  if (prev.t === t && prev.source === 'detected') return _detectedCover(obs, lo - 1, p);
   // between two DETECTIONS (a tracker's predictions are straight-line guesses, not sightings):
   // everything seen from one to the other is covered across the whole span
   // (scans stop at maxGap: a longer span is never bridged, and a track need not be walked end to end)

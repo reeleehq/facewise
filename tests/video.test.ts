@@ -118,11 +118,24 @@ describe('coversAt', () => {
       expect(contains(c, box(0.55, 0.4)), `at ${at}`).toBe(true);
       expect(contains(c, box(0.45, 0.5)), `at ${at}`).toBe(true); // a prediction off the line between the ends
     }
-    // a detection's own frame stays tight
-    expect(coversAt(0, [t], policy)[0]).toEqual(box(0.4, 0.4));
+    // a detection's own frame holds the cover its neighbouring gap asks for there (facewise#19)
+    const own = coversAt(0, [t], policy)[0];
+    expect(contains(own, box(0.4, 0.4))).toBe(true);
+    expect(own.w).toBeGreaterThanOrEqual(coversAt(0.001, [t], policy)[0].w * 0.99); // no step at the detection
     // a bridged gap covers at least what holding the earlier box would
     const gap = track([[0, box(0.1, 0.1)], [1, box(0.5, 0.1)]]);
     for (const at of [0.2, 0.5, 0.8]) expect(contains(coversAt(at, [gap], policy)[0], coversAt(at, [track([[0, box(0.1, 0.1)]])], { ...policy, hold: 1 })[0])).toBe(true);
+  });
+
+  it('does not pulse: the cover at a detection is at least the cover on either side of it (facewise#19)', () => {
+    // a detector run every n-th frame: detections at 0, 0.4, 0.8 with predictions between
+    const t = track([[0, box(0.4, 0.4)], [0.2, box(0.45, 0.4), 'predicted'], [0.4, box(0.5, 0.4)], [0.6, box(0.55, 0.4), 'predicted'], [0.8, box(0.6, 0.4)]]);
+    const at = coversAt(0.4, [t], policy)[0];
+    for (const eps of [0.001, -0.001]) {
+      const near = coversAt(0.4 + eps, [t], policy)[0];
+      expect(at.w).toBeGreaterThanOrEqual(near.w * 0.99);
+      expect(at.h).toBeGreaterThanOrEqual(near.h * 0.99);
+    }
   });
 
   it('a track from the tracker, with misses between detections, never uncovers its predicted span', () => {
