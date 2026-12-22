@@ -69,7 +69,7 @@ The registry is keyed by the backend's `info.id` (`yunet`); a backend's `options
 
 ## A video file, covered, in the browser
 
-`facewise/video/mediabunny` reads and writes the file with [Mediabunny](https://mediabunny.dev) (install it too: `npm i mediabunny`). Sound is copied, not re-encoded. A trim made without re-encoding is only honoured at its start: re-encode first if what was cut off its end must not come out. Both passes run end to end in WebKit and Chromium on a small synthetic clip (`npm run test:e2e:video`); not yet checked on a real-world clip (#1).
+`facewise/video/mediabunny` reads and writes the file with [Mediabunny](https://mediabunny.dev) (install it too: `npm i mediabunny`). Sound is copied, not re-encoded. A trim made without re-encoding is honoured at both ends: nothing that was cut off comes out, in the picture; sound may start up to 0.1 s early, as it is copied in whole packets. A file cut into several pieces that way is refused, with the advice to re-encode it first.
 
 ```ts
 import { coverRenderer, redact, track } from 'facewise/video';
@@ -87,9 +87,18 @@ small.close();
 full.close();
 ```
 
+**How much it covers.** On ten seconds of public-domain NASA footage (four people in hats, turning, bowing and hiding one another), with 39 faces marked by hand in ten frames:
+
+| YuNet at 640 px | Faces under 90% covered | Of the picture covered off any face |
+|---|---|---|
+| `minScore: 0.2`, `every: 2`, `policy: { margin: 1.6 }` | 0 of 39 | 5% |
+| the defaults, `every: 3` | 10 of 39, one of them not at all | 1% |
+
+So when a missed face costs more than a cover too many, lower the score and widen the margin, and still look at the result: one clip is not a guarantee. The first row is checked in WebKit and Chromium, in the written file too (`e2e/real-clip.spec.ts`).
+
 ## Roadmap
 
-Video files (`track`: detect, track and cover every face in every frame, two passes with Mediabunny), a live camera, more backends (the browser Shape Detection API), embeddings, and cloud APIs reached through your own server. The design and the research behind it: `docs/research/face-facade-synthesis.md` and `docs/adr/`.
+A live camera tried on a real one, more backends (the browser Shape Detection API), embeddings, and cloud APIs reached through your own server. The design and the research behind it: `docs/research/face-facade-synthesis.md` and `docs/adr/`.
 
 ## Develop
 
@@ -98,6 +107,7 @@ npm install
 npm test              # unit tests (schema, geometry, the detect path)
 npm run test:e2e      # MediaPipe and YuNet conformance in WebKit and Chromium on public-domain photos, and the video e2e
 npm run test:e2e:video  # the two video passes alone, real Mediabunny, synthetic clip, stub detector (no model download)
+npm run sample:clip     # fetches the real clip `test:e2e` accepts the video passes on (106 MB, needs ffmpeg)
 npm run build && npm run schema
 ```
 

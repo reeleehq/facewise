@@ -99,3 +99,18 @@ test('both passes over a real MP4: it decodes, frame for frame, covered, sound c
     output.forEach((v, c) => expect(Math.abs(v - input[c]), `${where} edge, channel ${c}`).toBeLessThan(PROBE_TOLERANCE));
   }
 });
+
+test('a trim made without re-encoding is honoured at both ends, in picture and sound', async ({ page, browserName }) => {
+  const support = await page.evaluate(() => (window as any).codecSupport());
+  test.skip(Object.values(support).includes(false), `${browserName} lacks H.264 encoding or decoding`);
+  const span = { start: 0.4, end: 1.2 };
+  const r = await page.evaluate(([clip, s]) => (window as any).runTrimmed(clip, s), [CLIP, span] as const);
+  console.log(`${browserName}, trimmed:`, JSON.stringify(r));
+  const length = span.end - span.start;
+  expect(r.duration).toBeCloseTo(length, 3);
+  expect(r.output.frames).toBe(Math.round(length * CLIP_FPS));
+  expect(r.output.videoDuration).toBeCloseTo(length, 2);
+  // sound is copied in whole packets of 1024 samples, with up to 0.1 s kept before the start
+  expect(r.output.audioDuration).toBeGreaterThan(length - 0.05);
+  expect(r.output.audioDuration).toBeLessThan(length + 0.15);
+});
