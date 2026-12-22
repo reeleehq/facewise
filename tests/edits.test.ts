@@ -59,6 +59,13 @@ describe('trackEnds', () => {
       expect(kept, `${timescale} ticks a second`).toHaveLength(50);
       expect(isCutOff({ timestamp: 1.9995, duration }, end)).toBe(true); // the end, rounded up
     }
+    // the tolerance: one tick of the clock, up to half of the frame
+    const starting = async (timestamp: number, timescale: number) =>
+      isCutOff({ timestamp, duration }, endOf(await read(movie([[2 * timescale, 0]], 0, timescale)), 7));
+    expect(await starting(1.9985, 600)).toBe(true);
+    expect(await starting(1.99, 1000)).toBe(false);
+    expect(await starting(1.975, 1)).toBe(false);
+    expect(await starting(1.985, 1)).toBe(true);
   });
 
   it('says nothing when the list names no end', async () => {
