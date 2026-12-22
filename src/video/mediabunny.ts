@@ -12,14 +12,15 @@
  * const mp4 = await redact(full, faces, { render: coverRenderer(full.decoded), sink });
  * ```
  *
- * What a trim made without re-encoding cut off does not come out, in pictures or in sound: such a
- * file still holds it, and its edit list says what to play (`edits.ts`). Sound may keep up to
- * {@link MAX_PRIMING} s from before the start, which players skip and the decoder needs.
+ * What a trim made without re-encoding cut off does not come out: such a file still holds it, and
+ * its edit list says what to play (`edits.ts`). No picture does; sound is copied in whole packets,
+ * so the last may run past the end by a few hundredths of a second, and up to {@link MAX_PRIMING} s
+ * from before the start stay in the file, which players skip and the decoder needs.
  *
  * The library is a seam (`lib`), loaded on first use.
  */
 import type { FrameSink } from './cover';
-import { trackEnds } from './edits';
+import { endOf, trackEnds, type TrackEnd } from './edits';
 import type { FrameSource } from './track';
 
 export type MediabunnyLib = typeof import('mediabunny');
@@ -29,8 +30,6 @@ export const DEFAULT_DECODE_WIDTH = 640;
 const DEFAULT_FPS = 30;
 /** Seconds of sound kept from before the start: what an AAC or Opus decoder is primed with. */
 const MAX_PRIMING = 0.1;
-/** Seconds: ends are written in milliseconds by many tools, so one may fall just after a frame. */
-const END_ROUNDING = 0.001;
 
 const load = (lib?: MediabunnyLib): Promise<MediabunnyLib> => (lib ? Promise.resolve(lib) : import('mediabunny'));
 const even = (n: number) => Math.max(2, 2 * Math.round(n / 2));
@@ -63,7 +62,7 @@ export async function mediabunnySource(
   }
 }
 
-async function readSource(mb: MediabunnyLib, input: ReturnType<typeof openInput>, width: number | null, ends: Map<number, number>): Promise<MediabunnySource> {
+async function readSource(mb: MediabunnyLib, input: ReturnType<typeof openInput>, width: number | null, ends: Map<number, TrackEnd>): Promise<MediabunnySource> {
   const video = await input.getPrimaryVideoTrack();
   if (!video) throw new Error('facewise: the file has no video track');
   const [ownWidth, ownHeight] = [await video.getDisplayWidth(), await video.getDisplayHeight()];
@@ -71,7 +70,7 @@ async function readSource(mb: MediabunnyLib, input: ReturnType<typeof openInput>
   const decoded = { width: even(ownWidth * scale), height: even(ownHeight * scale) };
   const { averagePacketRate } = await video.computePacketStats(100);
   const sink = new mb.CanvasSink(video, { ...decoded, fit: 'fill' });
-  const end = ends.get(video.id) ?? Infinity;
+  const { end, cut } = endOf(ends, video.id);
   return {
     width: ownWidth,
     height: ownHeight,
@@ -82,7 +81,7 @@ async function readSource(mb: MediabunnyLib, input: ReturnType<typeof openInput>
       // from 0: what lies before it was cut off the start
       for await (const { canvas, timestamp } of sink.canvases(0)) {
         signal?.throwIfAborted();
-        if (timestamp > end - END_ROUNDING) return; // cut off the end
+        if (timestamp >= cut) return; // cut off the end
         yield { t: timestamp, image: canvas };
       }
     },
@@ -128,7 +127,7 @@ export async function mediabunnySink({ audioFrom, fps = DEFAULT_FPS, bitrate, li
       throw error;
     }
   }
-  async function readAudio(audioInput: ReturnType<typeof openInput>, ends: Map<number, number>) {
+  async function readAudio(audioInput: ReturnType<typeof openInput>, ends: Map<number, TrackEnd>) {
     const track = await audioInput.getPrimaryAudioTrack();
     if (!track) return undefined;
     const codec = await track.getCodec();
@@ -138,7 +137,7 @@ export async function mediabunnySink({ audioFrom, fps = DEFAULT_FPS, bitrate, li
     }
     const source = new mb.EncodedAudioPacketSource(codec);
     const packets = new mb.EncodedPacketSink(track);
-    const end = ends.get(track.id) ?? Infinity;
+    const { cut } = endOf(ends, track.id);
     let next = await packets.getFirstPacket();
     while (next && next.timestamp < -MAX_PRIMING) next = await packets.getNextPacket(next); // cut off the start
     let first = true;
@@ -146,7 +145,7 @@ export async function mediabunnySink({ audioFrom, fps = DEFAULT_FPS, bitrate, li
       source,
       // alongside the pictures, so the muxer never holds the whole of one to wait for the other
       async copy(until: number) {
-        while (next && next.timestamp <= until && next.timestamp < end - END_ROUNDING) {
+        while (next && next.timestamp <= until && next.timestamp < cut) {
           await source.add(next, first ? { decoderConfig } : undefined);
           first = false;
           next = await packets.getNextPacket(next);

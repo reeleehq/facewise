@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { trimmed } from '../e2e/harness/trim';
 import { coverRenderer, redact, toPixels, type CoveredFrame, type FaceTrack } from '../src/video/index';
 import { mediabunnySink, mediabunnySource, type MediabunnyLib } from '../src/video/mediabunny';
 
@@ -59,18 +61,18 @@ describe('coverRenderer never lets a face through quietly', () => {
   });
 });
 
-/** Just enough of Mediabunny: a 3-frame 1280x720 video with five audio packets. */
-function fakeLib({ audioCodec = 'aac' as string | null, hasVideo = true } = {}) {
+/** Just enough of Mediabunny: a 3-frame 1280x720 video (track 1) with five audio packets (track 2). */
+function fakeLib({ audioCodec = 'aac' as string | null, hasVideo = true, sound = [0, 0.2, 0.4, 0.6, 0.8] } = {}) {
   const log: string[] = [];
-  const packets = [0, 0.2, 0.4, 0.6, 0.8].map((timestamp) => ({ timestamp }));
+  const packets = sound.map((timestamp) => ({ timestamp }));
   const lib = {
     ALL_FORMATS: [],
     QUALITY_HIGH: 'high',
     BlobSource: class {},
     Input: class {
       getPrimaryVideoTrack = async () =>
-        hasVideo ? { getDisplayWidth: async () => 1280, getDisplayHeight: async () => 720, computePacketStats: async () => ({ averagePacketRate: 2 }) } : null;
-      getPrimaryAudioTrack = async () => ({ getCodec: async () => audioCodec, getDecoderConfig: async () => ({ codec: 'x' }) });
+        hasVideo ? { id: 1, getDisplayWidth: async () => 1280, getDisplayHeight: async () => 720, computePacketStats: async () => ({ averagePacketRate: 2 }) } : null;
+      getPrimaryAudioTrack = async () => ({ id: 2, getCodec: async () => audioCodec, getDecoderConfig: async () => ({ codec: 'x' }) });
       computeDuration = async () => 1.5;
       dispose = () => void log.push('dispose');
     },
@@ -161,5 +163,28 @@ describe('mediabunnySink', () => {
     await expect(sink.finish()).rejects.toThrow(/no frame/);
     await sink.write(0, {} as OffscreenCanvas);
     await expect(sink.write(1, {} as OffscreenCanvas)).rejects.toThrow(/same canvas/);
+  });
+});
+
+describe('a file trimmed without re-encoding', () => {
+  const bytes = readFileSync(new URL('../e2e/harness/clips/testsrc2.mp4', import.meta.url));
+  const whole = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  /** Its edit lists end both tracks at 0.5 s; the library, as the real one, reads on past that. */
+  const cut = new Blob([trimmed(whole, { start: 0, end: 0.5 })]);
+
+  it('gives no picture from what was cut off', async () => {
+    const source = await mediabunnySource(cut, { lib: fakeLib().lib });
+    expect(source.duration).toBe(0.5);
+    const times = [];
+    for await (const { t } of source.frames()) times.push(t);
+    expect(times).toEqual([0]); // the frame at 0.5 is the first of the part cut off
+  });
+
+  it('copies no sound from what was cut off, but the decoder\'s first packets', async () => {
+    const { lib, log } = fakeLib({ sound: [-0.5, -0.3, -0.05, 0, 0.25, 0.5, 0.75] });
+    const sink = await mediabunnySink({ audioFrom: cut, lib });
+    await sink.write(0, {} as OffscreenCanvas);
+    await sink.finish();
+    expect(log.filter((l) => l.startsWith('sound'))).toEqual(['sound -0.05 +config', 'sound 0', 'sound 0.25']);
   });
 });

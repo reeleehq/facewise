@@ -69,7 +69,7 @@ The registry is keyed by the backend's `info.id` (`yunet`); a backend's `options
 
 ## A video file, covered, in the browser
 
-`facewise/video/mediabunny` reads and writes the file with [Mediabunny](https://mediabunny.dev) (install it too: `npm i mediabunny`). Sound is copied, not re-encoded. A trim made without re-encoding is honoured at both ends: nothing that was cut off comes out, in the picture; sound may start up to 0.1 s early, as it is copied in whole packets. A file cut into several pieces that way is refused, with the advice to re-encode it first.
+`facewise/video/mediabunny` reads and writes the file with [Mediabunny](https://mediabunny.dev) (install it too: `npm i mediabunny`). Sound is copied, not re-encoded. A trim made without re-encoding is honoured at both ends: no picture that was cut off comes out. Sound is copied in whole packets, so it may run a few hundredths of a second past the end, and up to 0.1 s from before the start stays in the file, where players skip it; re-encode first if even that matters. A file cut into several pieces that way is refused, with the same advice.
 
 ```ts
 import { coverRenderer, redact, track } from 'facewise/video';
@@ -94,7 +94,7 @@ full.close();
 | `minScore: 0.2`, `every: 2`, `policy: { margin: 1.6 }` | 0 of 39 | 5% |
 | the defaults, `every: 3` | 10 of 39, one of them not at all | 1% |
 
-So when a missed face costs more than a cover too many, lower the score and widen the margin, and still look at the result: one clip is not a guarantee. The first row is checked in WebKit and Chromium, in the written file too (`e2e/real-clip.spec.ts`).
+The first row's settings were chosen on these same faces. So when a missed face costs more than a cover too many, lower the score and widen the margin, and still look at the result: ten frames of one clip are not a guarantee. The first row is checked in WebKit and Chromium, in the written file too (`e2e/real-clip.spec.ts`).
 
 ## Roadmap
 

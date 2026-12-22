@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { trackEnds } from '../src/video/edits';
+import { endOf, trackEnds } from '../src/video/edits';
 import { trimmed } from '../e2e/harness/trim';
 
 const buffer = readFileSync(new URL('../e2e/harness/clips/testsrc2.mp4', import.meta.url));
 const clip = buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength) as ArrayBuffer;
-const ends = async (bytes: ArrayBuffer | Uint8Array) => [...(await trackEnds(new Blob([bytes as BlobPart])))];
+const read = (bytes: ArrayBuffer | Uint8Array) => trackEnds(new Blob([bytes as BlobPart]));
+const ends = async (bytes: ArrayBuffer | Uint8Array) => [...(await read(bytes))].map(([id, { end }]) => [id, end]);
 
 const u32 = (n: number) => [n >>> 24, n >>> 16, n >>> 8, n].map((b) => b & 255);
 const box = (type: string, ...content: number[][]): number[] => {
@@ -26,7 +27,7 @@ describe('trackEnds', () => {
   it('says where a file trimmed without re-encoding stops', async () => {
     expect((await ends(clip)).map(([id]) => id)).toEqual([1, 2]);
     const cut = await ends(trimmed(clip, { start: 0.4, end: 1.2 }));
-    for (const [, end] of cut) expect(end).toBeCloseTo(0.8, 3);
+    for (const [, end] of cut) expect(end).toBeCloseTo(0.8, 6);
     expect(cut).toHaveLength(2);
   });
 
@@ -37,15 +38,30 @@ describe('trackEnds', () => {
     }
   });
 
+  it('counts a frame within one tick of the end as cut off, as the end may be rounded up', async () => {
+    const { end, cut } = endOf(await read(movie([[300, 0]])), 7);
+    expect(end - cut).toBeCloseTo(1 / 600, 9);
+  });
+
   it('says nothing when the list names no end', async () => {
     expect(await ends(movie([[0, 1024]]))).toEqual([]); // a fragmented file
     expect(await ends(movie([]))).toEqual([]);
     expect(await ends(movie([[600, -1]]))).toEqual([]);
   });
 
-  it('refuses an edit it could only read in part', async () => {
-    await expect(ends(movie([[300, 0], [300, 900]]))).rejects.toThrow(/re-encode/);
-    await expect(ends(movie([[300, 0, 2]]))).rejects.toThrow(/re-encode/);
+  it('refuses a track it could only read in part, and only when that track is read', async () => {
+    for (const edits of [[[300, 0], [300, 900]], [[300, 0, 2]]]) {
+      const found = await read(movie(edits));
+      expect(() => endOf(found, 7)).toThrow(/re-encode/);
+      expect(endOf(found, 8)).toMatchObject({ end: Infinity }); // the track read is another
+    }
+  });
+
+  it('knows an MP4 that opens with another box', async () => {
+    const bytes = movie([[300, 0]]);
+    for (const type of ['emsg', 'prft', 'sidx', 'moof']) {
+      expect(await ends(new Uint8Array([...box(type, zeros(8)), ...bytes]))).toHaveLength(1);
+    }
   });
 
   it('leaves other and broken files to the reader', async () => {

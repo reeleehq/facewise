@@ -2,8 +2,8 @@
  * Where each track of an MP4 or MOV ends once its edit list is applied. A trim made without
  * re-encoding leaves the cut pictures and sound in the file and says in the edit list (`elst`)
  * which part to play. Mediabunny applies the start of that list and not its end, so what was
- * trimmed off the end would come out again: `trackEnds` gives the end, for the source and the
- * sink to stop at. Any other kind of file has no edit list, and no ends.
+ * trimmed off the end would come out again: `trackEnds` reads the ends, and `endOf` says where the
+ * source and the sink stop. Any other kind of file has no edit list, and no ends.
  */
 
 /** Bytes of a box header: a 32-bit size and a type, then a 64-bit size when the first says 1. */
@@ -52,7 +52,7 @@ async function readMoov(file: Blob): Promise<DataView | null> {
   for (let at = 0; at < file.size; ) {
     const head = new DataView(await file.slice(at, at + LONG_HEADER).arrayBuffer());
     const box = headerAt(head, 0, at, file.size);
-    if (!box || (at === 0 && !/^(ftyp|moov|mdat|free|skip|wide|styp)$/.test(box.type))) return null;
+    if (!box || (at === 0 && !/^(ftyp|styp|moov|moof|mdat|free|skip|wide|emsg|prft|sidx)$/.test(box.type))) return null;
     if (box.type === 'moov') return new DataView(await file.slice(box.start, box.end).arrayBuffer());
     at = box.end;
   }
@@ -81,13 +81,22 @@ function readEdits(view: DataView, elst: BoxHeader): Edit[] {
   });
 }
 
-/**
- * Seconds at which each track stops being shown, by track ID; a track whose edit list says no
- * end is left out. An edit list that plays several pieces, or at another speed, is an error:
- * only its first piece could be read, at normal speed.
- */
-export async function trackEnds(file: Blob): Promise<Map<number, number>> {
-  const ends = new Map<number, number>();
+/** What a track's edit list says of its end. */
+export interface TrackEnd {
+  /** Seconds. */
+  end: number;
+  /** Seconds: what starts from here on was cut off. A little before `end`, which may be rounded up. */
+  cut: number;
+  /** The list plays several pieces, or another speed: only its first piece could be read. */
+  pieces: boolean;
+}
+
+/** Seconds: a tool may round an end up by this, or by one tick of the file's clock if that is more. */
+const END_ROUNDING = 0.001;
+
+/** Where each track stops being shown, by track ID; a track whose edit list says no end is left out. */
+export async function trackEnds(file: Blob): Promise<Map<number, TrackEnd>> {
+  const ends = new Map<number, TrackEnd>();
   const view = await readMoov(file);
   if (!view) return ends;
   const moov: BoxHeader = { type: 'moov', start: 0, end: view.byteLength };
@@ -104,12 +113,24 @@ export async function trackEnds(file: Blob): Promise<Map<number, number>> {
     const edits = readEdits(view, elst);
     const shown = edits.filter((e) => e.mediaTime !== -1);
     if (shown.length > 1 || shown.some((e) => e.rate !== 1)) {
-      throw new Error('facewise: the file is an edit of several pieces or speeds, which cannot be read as it plays; re-encode it first');
+      ends.set(id, { end: 0, cut: 0, pieces: true });
+      continue;
     }
     // a duration of 0 says "to the end" (a fragmented file, whose length was not known)
     if (!shown.length || !shown[0].duration || !timescale) continue;
-    const until = edits.slice(0, edits.indexOf(shown[0]) + 1).reduce((sum, e) => sum + e.duration, 0);
-    ends.set(id, until / timescale);
+    const end = edits.slice(0, edits.indexOf(shown[0]) + 1).reduce((sum, e) => sum + e.duration, 0) / timescale;
+    ends.set(id, { end, cut: end - Math.max(END_ROUNDING, 1 / timescale), pieces: false });
   }
   return ends;
+}
+
+/**
+ * Where track `id` ends, `Infinity` when nothing was cut off it. An error for a
+ * track that plays in several pieces, asked only of the tracks that are read: a phone's file may
+ * hold others (timed metadata, chapters) that do.
+ */
+export function endOf(ends: ReadonlyMap<number, TrackEnd>, id: number): { end: number; cut: number } {
+  const found = ends.get(id);
+  if (found?.pieces) throw new Error('facewise: the file is an edit of several pieces or speeds, which cannot be read as it plays; re-encode it first');
+  return found ?? { end: Infinity, cut: Infinity };
 }

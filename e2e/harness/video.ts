@@ -227,29 +227,24 @@ async function runTrimmed(url: string, span: { start: number; end: number }) {
 /** `frameMissRate`'s own default: a face counts as covered from this share of its box. */
 const MIN_COVERED = 0.9;
 
-/** Below this, on every channel, a pixel is under a cover (H.264 does not keep a fill exactly black). */
-const COVERED_MAX = 40;
+/** Up to this on every channel a pixel is dark: under a cover, as H.264 does not keep a fill exactly black. */
+const DARK_MAX = 40;
 
-/** For each face of `truth`, the share of its box that is black in the frame of `file` shown at that time. */
-async function blackShares(file: Blob, truth: readonly TruthFrame[]): Promise<number[][]> {
+/** For each face of `truth`, which pixels of its box are dark in the frame of `file` shown at that time. */
+async function darkPixels(file: Blob, truth: readonly TruthFrame[]): Promise<boolean[][][]> {
   const input = new mb.Input({ source: new mb.BlobSource(file), formats: mb.ALL_FORMATS });
   try {
-    const video = (await input.getPrimaryVideoTrack())!;
-    const sink = new mb.CanvasSink(video);
-    const out: number[][] = [];
+    const sink = new mb.CanvasSink((await input.getPrimaryVideoTrack())!);
+    const out: boolean[][][] = [];
     for (const { t, faces } of truth) {
       const img = pixels((await sink.getCanvas(t))!.canvas);
       out.push(
         faces.map((face) => {
           const [x, y, w, h] = toPixels(face, img.width, img.height);
-          let black = 0;
-          for (let j = y; j < y + h; j++) {
-            for (let i = x; i < x + w; i++) {
-              const k = 4 * (j * img.width + i);
-              if (Math.max(img.data[k], img.data[k + 1], img.data[k + 2]) <= COVERED_MAX) black += 1;
-            }
-          }
-          return black / (w * h);
+          return Array.from({ length: w * h }, (_, n) => {
+            const k = 4 * ((y + Math.floor(n / w)) * img.width + x + (n % w));
+            return Math.max(img.data[k], img.data[k + 1], img.data[k + 2]) <= DARK_MAX;
+          });
         }),
       );
     }
@@ -257,6 +252,14 @@ async function blackShares(file: Blob, truth: readonly TruthFrame[]): Promise<nu
   } finally {
     input.dispose();
   }
+}
+
+/** For each face: the share of its box that is not dark in `before`, and the share of that which is in `after`. */
+async function hiddenShares(before: Blob, after: Blob, truth: readonly TruthFrame[]) {
+  const [was, is] = [await darkPixels(before, truth), await darkPixels(after, truth)];
+  const visible = was.map((faces) => faces.map((dark) => dark.filter((d) => !d).length / dark.length));
+  const hidden = was.map((faces, i) => faces.map((dark, k) => dark.filter((d, n) => !d && is[i][k][n]).length / dark.filter((d) => !d).length));
+  return { visible, hidden };
 }
 
 export interface RealRun {
@@ -283,7 +286,7 @@ async function coverRealFaces(url: string, truth: TruthFrame[], { minScore, ever
   const mp4 = await redact(full, faces, { render: coverRenderer(full.decoded), sink, policy });
   full.close();
   const seconds = { pass1: (found - started) / 1000, pass2: (performance.now() - found) / 1000 };
-  return { ...frameMissRate(truth, faces, { policy }), missed, tracks: faces.tracks.length, decoded: small.decoded, seconds, black: await blackShares(mp4, truth), input: await describe(file), output: await describe(mp4) };
+  return { ...frameMissRate(truth, faces, { policy }), missed, tracks: faces.tracks.length, decoded: small.decoded, seconds, ...(await hiddenShares(file, mp4, truth)), input: await describe(file), output: await describe(mp4) };
 }
 
 Object.assign(window, { runBothPasses, codecSupport, runTrimmed, coverRealFaces });
