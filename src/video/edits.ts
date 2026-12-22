@@ -2,8 +2,8 @@
  * Where each track of an MP4 or MOV ends once its edit list is applied. A trim made without
  * re-encoding leaves the cut pictures and sound in the file and says in the edit list (`elst`)
  * which part to play. Mediabunny applies the start of that list and not its end, so what was
- * trimmed off the end would come out again: `trackEnds` reads the ends, and `endOf` says where the
- * source and the sink stop. Any other kind of file has no edit list, and no ends.
+ * trimmed off the end would come out again: `trackEnds` reads the ends, and the source and the
+ * sink stop at the first frame or packet that `isCutOff`. Any other kind of file has no edit list, and no ends.
  */
 
 /** Bytes of a box header: a 32-bit size and a type, then a 64-bit size when the first says 1. */
@@ -85,14 +85,14 @@ function readEdits(view: DataView, elst: BoxHeader): Edit[] {
 export interface TrackEnd {
   /** Seconds. */
   end: number;
-  /** Seconds: what starts from here on was cut off. A little before `end`, which may be rounded up. */
-  cut: number;
+  /** Seconds by which `end` may be rounded up. */
+  rounding: number;
   /** The list plays several pieces, or another speed: only its first piece could be read. */
   pieces: boolean;
 }
 
-/** Seconds: a tool may round an end up by this, or by one tick of the file's clock if that is more. */
-const END_ROUNDING = 0.001;
+/** Seconds: the least a tool may round an end up by; one tick of the file's clock, if that is more. */
+const MIN_ROUNDING = 0.001;
 
 /** Where each track stops being shown, by track ID; a track whose edit list says no end is left out. */
 export async function trackEnds(file: Blob): Promise<Map<number, TrackEnd>> {
@@ -113,13 +113,13 @@ export async function trackEnds(file: Blob): Promise<Map<number, TrackEnd>> {
     const edits = readEdits(view, elst);
     const shown = edits.filter((e) => e.mediaTime !== -1);
     if (shown.length > 1 || shown.some((e) => e.rate !== 1)) {
-      ends.set(id, { end: 0, cut: 0, pieces: true });
+      ends.set(id, { end: 0, rounding: 0, pieces: true });
       continue;
     }
     // a duration of 0 says "to the end" (a fragmented file, whose length was not known)
     if (!shown.length || !shown[0].duration || !timescale) continue;
     const end = edits.slice(0, edits.indexOf(shown[0]) + 1).reduce((sum, e) => sum + e.duration, 0) / timescale;
-    ends.set(id, { end, cut: end - Math.max(END_ROUNDING, 1 / timescale), pieces: false });
+    ends.set(id, { end, rounding: Math.max(MIN_ROUNDING, 1 / timescale), pieces: false });
   }
   return ends;
 }
@@ -129,8 +129,17 @@ export async function trackEnds(file: Blob): Promise<Map<number, TrackEnd>> {
  * track that plays in several pieces, asked only of the tracks that are read: a phone's file may
  * hold others (timed metadata, chapters) that do.
  */
-export function endOf(ends: ReadonlyMap<number, TrackEnd>, id: number): { end: number; cut: number } {
+export function endOf(ends: ReadonlyMap<number, TrackEnd>, id: number): TrackEnd {
   const found = ends.get(id);
   if (found?.pieces) throw new Error('facewise: the file is an edit of several pieces or speeds, which cannot be read as it plays; re-encode it first');
-  return found ?? { end: Infinity, cut: Infinity };
+  return found ?? { end: Infinity, rounding: 0, pieces: false };
+}
+
+/**
+ * Whether a frame or sound packet was cut off the end. One that starts just before the end is,
+ * as the end may be rounded up; but never one with more than half of it before the end, however
+ * coarse the file's clock (a tick may last longer than a frame).
+ */
+export function isCutOff({ timestamp, duration }: { timestamp: number; duration: number }, { end, rounding }: TrackEnd): boolean {
+  return timestamp >= end - Math.min(rounding, duration / 2);
 }

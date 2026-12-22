@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { endOf, trackEnds } from '../src/video/edits';
+import { endOf, isCutOff, trackEnds } from '../src/video/edits';
 import { trimmed } from '../e2e/harness/trim';
 
 const buffer = readFileSync(new URL('../e2e/harness/clips/testsrc2.mp4', import.meta.url));
@@ -14,13 +14,13 @@ const box = (type: string, ...content: number[][]): number[] => {
   return [...u32(8 + body.length), ...[...type].map((c) => c.charCodeAt(0)), ...body];
 };
 const zeros = (n: number) => Array<number>(n).fill(0);
-/** A movie of one track (ID 7, 600 units per second) with these edits: [duration, media time, rate]. */
-const movie = (edits: number[][], version = 0) => {
+/** A movie of one track (ID 7, `timescale` units per second) with these edits: [duration, media time, rate]. */
+const movie = (edits: number[][], version = 0, timescale = 600) => {
   const wide = (n: number) => (version ? [...u32(n < 0 ? 0xffffffff : 0), ...u32(n)] : u32(n));
   const elst = box('elst', u32(version << 24), u32(edits.length), ...edits.map(([d, m, r = 1]) => [...wide(d), ...wide(m), ...u32(r * 65536)]));
   const times = version ? 16 : 8;
   const trak = box('trak', box('tkhd', u32(version << 24), zeros(times), u32(7), zeros(60)), box('edts', elst));
-  return new Uint8Array([...box('ftyp', zeros(8)), ...box('moov', box('mvhd', u32(version << 24), zeros(times), u32(600), zeros(80)), trak)]);
+  return new Uint8Array([...box('ftyp', zeros(8)), ...box('moov', box('mvhd', u32(version << 24), zeros(times), u32(timescale), zeros(80)), trak)]);
 };
 
 describe('trackEnds', () => {
@@ -38,9 +38,27 @@ describe('trackEnds', () => {
     }
   });
 
-  it('counts a frame within one tick of the end as cut off, as the end may be rounded up', async () => {
-    const { end, cut } = endOf(await read(movie([[300, 0]])), 7);
-    expect(end - cut).toBeCloseTo(1 / 600, 9);
+  it('leaves out empty time after the picture', async () => {
+    expect(await ends(movie([[300, 0], [600, -1]]))).toEqual([[7, 0.5]]);
+  });
+
+  it('reads 64-bit boxes, and one that runs to the end of the file', async () => {
+    const [ftyp, moov] = [box('ftyp', zeros(8)), movie([[300, 0]]).slice(16)];
+    const type = [...moov.slice(4, 8)];
+    const wide = [...u32(1), ...type, ...u32(0), ...u32(moov.length + 8), ...moov.slice(8)];
+    const open = [...u32(0), ...moov.slice(4)];
+    for (const last of [wide, open]) expect(await ends(new Uint8Array([...ftyp, ...last]))).toEqual([[7, 0.5]]);
+  });
+
+  it('cuts what starts within the rounding of the end, and never a frame that is mostly shown', async () => {
+    const duration = 1 / 25;
+    for (const timescale of [1, 10, 25, 600, 1000, 90000]) {
+      const end = endOf(await read(movie([[2 * timescale, 0]], 0, timescale)), 7);
+      expect(end.end).toBe(2);
+      const kept = Array.from({ length: 75 }, (_, i) => ({ timestamp: i / 25, duration })).filter((f) => !isCutOff(f, end));
+      expect(kept, `${timescale} ticks a second`).toHaveLength(50);
+      expect(isCutOff({ timestamp: 1.9995, duration }, end)).toBe(true); // the end, rounded up
+    }
   });
 
   it('says nothing when the list names no end', async () => {

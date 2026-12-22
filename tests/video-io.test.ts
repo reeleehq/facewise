@@ -64,7 +64,7 @@ describe('coverRenderer never lets a face through quietly', () => {
 /** Just enough of Mediabunny: a 3-frame 1280x720 video (track 1) with five audio packets (track 2). */
 function fakeLib({ audioCodec = 'aac' as string | null, hasVideo = true, sound = [0, 0.2, 0.4, 0.6, 0.8] } = {}) {
   const log: string[] = [];
-  const packets = sound.map((timestamp) => ({ timestamp }));
+  const packets = sound.map((timestamp) => ({ timestamp, duration: 0.02 }));
   const lib = {
     ALL_FORMATS: [],
     QUALITY_HIGH: 'high',
@@ -79,7 +79,7 @@ function fakeLib({ audioCodec = 'aac' as string | null, hasVideo = true, sound =
     CanvasSink: class {
       constructor(_track: unknown, readonly options: { width: number; height: number }) {}
       async *canvases(from = -Infinity) {
-        for (const timestamp of [-0.5, 0, 0.5, 1].filter((t) => t >= from)) yield { canvas: `${this.options.width}x${this.options.height}`, timestamp };
+        for (const timestamp of [-0.5, 0, 0.5, 1].filter((t) => t >= from)) yield { canvas: `${this.options.width}x${this.options.height}`, timestamp, duration: 0.5 };
       }
     },
     Mp4OutputFormat: class {
@@ -186,5 +186,15 @@ describe('a file trimmed without re-encoding', () => {
     await sink.write(0, {} as OffscreenCanvas);
     await sink.finish();
     expect(log.filter((l) => l.startsWith('sound'))).toEqual(['sound -0.05 +config', 'sound 0', 'sound 0.25']);
+  });
+
+  it('ends each track where its own list does', async () => {
+    const uneven = trimmed(whole, { start: 0, end: 0.5 }, { start: 0, end: 0.8 }); // picture, sound
+    expect((await mediabunnySource(new Blob([uneven]), { lib: fakeLib().lib })).duration).toBe(0.5);
+    const { lib, log } = fakeLib({ sound: [0, 0.6, 0.8] });
+    const sink = await mediabunnySink({ audioFrom: new Blob([uneven]), lib });
+    await sink.write(0, {} as OffscreenCanvas);
+    await sink.finish();
+    expect(log.filter((l) => l.startsWith('sound'))).toEqual(['sound 0 +config', 'sound 0.6']);
   });
 });

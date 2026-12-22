@@ -9,12 +9,19 @@ const find = (view: DataView, type: string, from = 0): number => {
   return -1;
 };
 
-/** `bytes` with `start` to `end` (seconds) left to play in every track. */
-export function trimmed(bytes: ArrayBuffer, { start, end }: { start: number; end: number }): ArrayBuffer {
+/** Seconds of a track to leave to play. */
+interface Part {
+  start: number;
+  end: number;
+}
+
+/** `bytes` with one part left to play: the same for every track, or one each, in file order. */
+export function trimmed(bytes: ArrayBuffer, ...parts: [Part, ...Part[]]): ArrayBuffer {
   const out = bytes.slice(0);
   const view = new DataView(out);
   const movieTimescale = view.getUint32(find(view, 'mvhd') + 12);
-  for (let trak = find(view, 'trak'); trak > 0; trak = find(view, 'trak', trak)) {
+  for (let trak = find(view, 'trak'), i = 0; trak > 0; trak = find(view, 'trak', trak), i++) {
+    const { start, end } = parts[Math.min(i, parts.length - 1)];
     const entry = find(view, 'elst', trak) + 8;
     const timescale = view.getUint32(find(view, 'mdhd', trak) + 12);
     view.setUint32(entry, Math.round((end - start) * movieTimescale));
