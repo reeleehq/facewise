@@ -1,6 +1,6 @@
 {
   "name": "facewise",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Faces in pictures and video, in the browser, behind one interface: detect, landmark and (soon) track, with backends loaded only when used.",
   "directories": {
     "doc": "docs",
